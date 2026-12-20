@@ -55,6 +55,7 @@ def main(argv=None):
         print("Error: --jobs/--max-mutants must be >= 1 and --src must exist.", file=sys.stderr)
         return 2
     root, originals, raw_sites = os.getcwd(), {}, []
+    args.src = os.path.relpath(args.src, root)
     try:
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
         for rel, allowed in sorted(scope.items()):

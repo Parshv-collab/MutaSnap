@@ -181,6 +181,20 @@ Breakdown: 160 assert, 162 crash, 55 survived, 36 uncovered
 
 The 36 uncovered mutants are mainly in `runner.py` worker subprocess paths that execute in child Python processes outside `sys.settrace`/`threading.settrace`, and the 55 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
 
+### External real-world run: `bottlepy/bottle` (373 tests)
+
+On a shallow clone of `bottlepy/bottle` (`bottle.py`, 373 `unittest` tests passing in 0.44s), editing line 1822 (`if len(name) + len(value) > 3800:` → `4000`) and running `python3 -m mutasnap --tests test --jobs 2` completed in **4.78s**:
+
+```text
+MutaSnap: 1 files, 4 mutants, 2 workers
+Score: 50.0% (25.0% assertion-only)
+Breakdown: 1 assert, 1 crash, 2 survived, 0 uncovered
+
+Survived (covered, but no test noticed; some may be equivalent):
+  bottle.py:1822  len(name) + len(value) > 4000  ->  len(name) + len(value) >= 4000  [tests: 18 (test.test_environ.TestRedirect.test_redirect_preserve_cookies, test.test_environ.TestResponse.test_clone_cookie)]
+  bottle.py:1822  4000  ->  4001  [tests: 18 (test.test_environ.TestRedirect.test_redirect_preserve_cookies, test.test_environ.TestResponse.test_clone_cookie)]
+```
+
 ### Summary of measured runs (Python 3.14.4)
 
 | Target | Mode | Time | Mutants | Score (Assertion-only) |
@@ -189,6 +203,7 @@ The 36 uncovered mutants are mainly in `runner.py` worker subprocess paths that 
 | `pricing.py` + `test_weak.py` | `--all --jobs 2` | 0.78s | 21 | `14.3%` (`4.8%`) |
 | `pricing.py` + `test_weak.py` (+1 assert) | `--all --jobs 2` | 0.76s | 21 | `42.9%` (`33.3%`) |
 | `pricing.py` + `test_strong.py` | `--all --jobs 2` | 0.73s | 21 | `61.9%` (`57.1%`) |
+| `bottlepy/bottle` (line 1822 edit, 373 tests) | `git diff` (`--jobs 2`) | 4.78s | 4 | `50.0%` (`25.0%`) |
 | `mutasnap/` (6 files, 413 mutants) | `--all --jobs 4` | 1m15s | 413 | `78.0%` (`38.7%`) |
 
 ### Verify in 15 seconds
@@ -222,6 +237,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the stage-by-stage breakdown.
 - **Editable-install shadowing**: although `--src` is prepended to `sys.path` and `PYTHONPATH`, editable installs or site-packages resolution can shadow temporary copies if the project layout relies on non-standard import hooks.
 - **Shared-state risks with parallel workers**: `--jobs N` isolates project files per worker, but tests touching external databases, ports, or fixed `/tmp` paths can interfere.
 - **`sys.settrace` / `threading.settrace` and subprocesses**: `sys.settrace` and `threading.settrace` trace threads in the current Python process during baseline coverage; code executed only in child `subprocess` calls is not attributed to tests.
+- **Multi-line constant folding**: CPython folds multi-line constant tuples (such as `return (\n 10,\n 20,\n)`) into a single bytecode instruction on the first line, so inner constant lines may be reported as `uncovered` even when the expression ran.
 - **Local execution (not a sandbox)**: target code and mutants execute locally with your user permissions.
 - **Timeouts & grandchild processes**: mutants exceeding `max(5.0, 3.0 * baseline_duration)` seconds are classified as `killed`; `subprocess.run(..., timeout=...)` kills the direct child process, not detached grandchild processes.
 - **Nondeterministic tests**: flaky tests can cause inconsistent results across runs.

@@ -1,6 +1,6 @@
 # Explaining the Code (Line-by-Line Walkthrough)
 
-This guide explains the non-obvious engineering choices in `mutasnap/` so any contributor or reviewer can explain every line on the spot.
+This guide explains every non-obvious engineering decision in `mutasnap/` so any contributor or reviewer can explain every line on the spot.
 
 ## 1. `mutasnap/coverage.py`
 - **`if fn.startswith("<") or not (afn := os.path.abspath(fn)).startswith(root + os.sep): return None`**
@@ -9,21 +9,34 @@ This guide explains the non-obvious engineering choices in `mutasnap/` so any co
 - **`(line_map.setdefault(key, set()) if cur[0] else import_time).add(cur[0] or key)`**
   - When a `unittest` case is running (`cur[0]` is its test ID), the line is added to `line_map[key]`.
   - When `cur[0]` is `None` (module import time), the line is added to `import_time` instead.
+- **`CovResult` omitting `super().startTest()` / `stopTest()`**
+  - `TestResult.startTest` only increments `self.testsRun`, and `stopTest` is a no-op; omitting them saves 2 counted lines because `build_coverage` only checks `suite.countTestCases()` and `res.wasSuccessful()`.
 - **`sys.settrace(trace)` + `threading.settrace(trace)` and `finally:` restoration**
   - Traces both the main thread and any `threading.Thread` spawned during tests.
   - `finally:` clears `threading.settrace(None)` and restores `sys.settrace(old_trace)` so nested runs (like MutaSnap testing itself) do not blind an outer tracer.
 
-## 2. `mutasnap/__main__.py`
+## 2. `mutasnap/mutate.py`
+- **`Site = namedtuple("Site", "idx kind arg lineno orig")`**
+  - Records the `ast.walk(tree)` index, mutation `kind` (`"cmp"`, `"op"`, `"del_not"`, `"neg_test"`, `"bool"`, `"int"`, `"ret_none"`, `"del_stmt"`), operator index `arg` (for chained comparisons), original `lineno`, and original `ast.get_source_segment` before `ast.unparse` reformats the file.
+- **`_skip_ids(tree)`**
+  - Walks the AST once to collect `id(node)` for subtrees that must never be mutated: `if __name__ == '__main__':` guards, docstrings (`ast.get_docstring(..., clean=False)`), and type annotations (`annotation` / `returns`).
+- **`_replace_node(root, target, replacement)`**
+  - Replaces a statement or `not` node inside its parent's field or body list while copying source location via `ast.copy_location`, because `ast.Pass()` or `node.operand` cannot be mutated in-place on `Assign`/`UnaryOp`.
+- **`make_mutant(src, site)`**
+  - Calls `ast.parse(src)` freshly per site so mutations never leak across mutants, applies `site.kind`, unparses with `ast.unparse`, and validates with `compile(..., "exec")`.
+
+## 3. `mutasnap/__main__.py`
+- **`args.src = os.path.relpath(args.src, root)`**
+  - Normalizes absolute `--src` paths (e.g. `/repo/src`) to relative paths (`src`) so `runner.py` resolves `PYTHONPATH` inside `work_dir` rather than pointing back to the unmutated original tree.
 - **Stride sampling (`--max-mutants`)**: `step = len(raw_sites) / args.max_mutants` picks evenly spaced indices across all scoped files instead of slicing only the first file.
 - **`"ALL"` sentinel**: `"ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])` marks lines that ran at import time so they trigger a full-suite run (since module import precedes every test).
-- **`Result` namedtuple**: `Result(r, s.lineno, s.orig, seg, t, st)` keeps report formatting and sorting readable without positional tuple indexing.
-- **Single rounding (`round(..., 1)`)**: `score` is rounded once in `_format_report` and returned to `main()` so the displayed score and `--min-score` gate always agree.
+- **`Result` namedtuple & single rounding (`round(..., 1)`)**: `Result(r, s.lineno, s.orig, seg, t, st)` avoids positional tuple indexing, and `score` is rounded once in `_format_report` so the displayed score and `--min-score` gate always agree.
 
-## 3. `mutasnap/runner.py`
+## 4. `mutasnap/runner.py`
 - **`-B` flag**: `python -B -m unittest ...` disables `.pyc` bytecode caching so rapid overwrites to the same `.py` file within 1 second never execute stale `.pyc` bytecode.
 - **`-f` failfast & `len(tests) > 300` cap**: `-f` stops a mutant's run on the first failure; if more than 300 test IDs cover a line, MutaSnap falls back to `discover -f` to avoid OS command-line length limits (e.g. 32 KB on Windows).
-- **Control run**: Before mutating, `_run_one` runs once on the unmutated copy (`site=None`, `tests="ALL"`). Any non-zero exit or timeout raises `RuntimeError` with the last line of `stderr`, preventing broken temp-copy imports from masquerading as 100% kills.
-- **Root-anchored `ROOT_SKIP`**: `env`, `build`, and `dist` are only skipped at the project root (`path == root_abs`), so nested package directories like `pkg/build/` are preserved.
+- **Control run with `Error`-line extraction**: Before mutating, `_run_one` runs once on the unmutated copy (`site=None`, `tests="ALL"`). On failure, it scans `stderr` in reverse for the last line containing `"Error"` (falling back to the last line) so the root cause (`FileNotFoundError`, `ModuleNotFoundError`, etc.) is surfaced immediately.
+- **`ignore` lambda & root-anchored `ROOT_SKIP`**: `ignore = lambda path, names: [x for x in names if x in SKIP_DIRS or (path == root_abs and x in ROOT_SKIP)]` skips `env`, `build`, and `dist` only at the project root so nested package directories like `pkg/build/` are preserved.
 
-## 4. `mutasnap/scope.py`
-- **`git -c ... diff -U0 --relative`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, with `encoding="utf-8", errors="replace"`, so user Git config, subdirectories, and non-ASCII filenames (`café.py`) work consistently across Linux, macOS, and Windows.
+## 5. `mutasnap/scope.py`
+- **`git -c ... diff -U0 --relative` with `encoding="utf-8", errors="replace"`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, and decodes stdout as UTF-8 so user Git config, subdirectories, and non-ASCII filenames (`café.py`) work consistently across Linux, macOS, and Windows.

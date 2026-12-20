@@ -45,11 +45,10 @@ def _site_specs(n):
         return [("op", None)]
     if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not):
         return [("del_not", None)]
-    if isinstance(n, (ast.If, ast.While, ast.IfExp, ast.Assert)) and not (
+    if isinstance(n, (ast.If, ast.While, ast.IfExp, ast.Assert)):
         # Skip already-negated tests to avoid producing equivalent double-negations.
-        isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
-    ):
-        return [("neg_test", None)]
+        if not (isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)):
+            return [("neg_test", None)]
     if isinstance(n, ast.Constant) and isinstance(n.value, int):
         # Check bool before int because bool subclasses int in Python (True == 1, False == 0).
         return [("bool" if isinstance(n.value, bool) else "int", None)]

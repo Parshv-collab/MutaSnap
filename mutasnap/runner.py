@@ -32,7 +32,8 @@ def _run_one(work_dir, tests_dir, item, orig_text, timeout, src="."):
         if proc.returncode == 0:
             return "survived", mut_seg
         if site is None:
-            return "killed", (proc.stderr.decode("utf-8", "replace").strip().splitlines() or [proc.returncode])[-1]
+            lines = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+            return "killed", next((x for x in reversed(lines) if "Error" in x), lines[-1] if lines else proc.returncode)
         # Distinguish assertion failures from runtime crashes (NameError/TypeError) in stderr.
         return ("killed" if b"AssertionError" in proc.stderr else "crashed"), mut_seg
     except subprocess.TimeoutExpired:

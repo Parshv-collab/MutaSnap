@@ -143,6 +143,43 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("100.0%", res.stdout)
 
+            # Absolute --src path must still resolve against the worker copy, not the original tree
+            res_abs = self._run_cli(tmp, "--all", "--src", os.path.join(tmp, "src"))
+            self.assertEqual(res_abs.returncode, 0, res_abs.stderr)
+            self.assertIn("100.0%", res_abs.stdout)
+
+    def test_control_run_reports_cause_and_multiline_const_is_uncovered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, ".mutasnap"))
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, ".mutasnap", "data.txt"), "w") as f:
+                f.write("ok")
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("def vals():\n    return (\n        10,\n        20,\n    )\n")
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import os, unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_data(self):\n"
+                    "        with open(os.path.join('.mutasnap', 'data.txt')) as fh:\n"
+                    "            self.assertEqual(fh.read(), 'ok')\n"
+                    "        self.assertEqual(app.vals(), (10, 20))\n"
+                )
+            res = self._run_cli(tmp, "--all")
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("FileNotFoundError", res.stderr)
+
+            # Remove .mutasnap dependency so control passes; multi-line constant tuple is folded by CPython
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_vals(self): self.assertEqual(app.vals(), (10, 20))\n"
+                )
+            res2 = self._run_cli(tmp, "--all")
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertIn("Uncovered (no test runs this line):", res2.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
