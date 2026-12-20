@@ -1,0 +1,90 @@
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+DEMO_DIR = os.path.join(os.path.dirname(__file__), "demo")
+REPO_ROOT = os.path.dirname(os.path.dirname(__file__))
+
+
+class TestCLI(unittest.TestCase):
+    def _run_cli(self, cwd, *args):
+        env = dict(os.environ, PYTHONPATH=REPO_ROOT)
+        return subprocess.run(
+            [sys.executable, "-m", "mutasnap", *args],
+            cwd=cwd, env=env, capture_output=True, text=True,
+        )
+
+    def _setup_demo(self, tmp, test_file):
+        os.makedirs(os.path.join(tmp, "tests"))
+        shutil.copy2(os.path.join(DEMO_DIR, "pricing.py"), os.path.join(tmp, "pricing.py"))
+        shutil.copy2(os.path.join(DEMO_DIR, test_file), os.path.join(tmp, "tests", "test_pricing.py"))
+
+    def test_demo_weak_vs_strong_and_min_score(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._setup_demo(tmp, "test_weak.py")
+            res_weak = self._run_cli(tmp, "--all")
+            self.assertEqual(res_weak.returncode, 0, res_weak.stderr)
+            self.assertIn("Survived (covered, but no test noticed):", res_weak.stdout)
+            self.assertIn("Uncovered (no test runs this line):", res_weak.stdout)
+            with open(os.path.join(tmp, "pricing.py")) as fh:
+                self.assertIn("loyalty_bonus", fh.read())
+
+            # --min-score 100 should exit 1 on weak suite
+            res_fail = self._run_cli(tmp, "--all", "--min-score", "100")
+            self.assertEqual(res_fail.returncode, 1)
+
+            # --min-score 0 should exit 0
+            res_pass = self._run_cli(tmp, "--all", "--min-score", "0")
+            self.assertEqual(res_pass.returncode, 0)
+
+            # --max-mutants truncates and reports
+            res_max = self._run_cli(tmp, "--all", "--max-mutants", "2")
+            self.assertEqual(res_max.returncode, 0)
+            self.assertIn("--max-mutants", res_max.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._setup_demo(tmp, "test_strong.py")
+            res_strong = self._run_cli(tmp, "--all")
+            self.assertEqual(res_strong.returncode, 0, res_strong.stderr)
+            # Only the equivalent mutant (discount >= 0) may survive in total_price
+            self.assertNotIn("qty >= 10", res_strong.stdout)
+            self.assertNotIn("0  ->  1", res_strong.stdout)
+            self.assertIn("Uncovered (no test runs this line):", res_strong.stdout)
+
+    def test_bad_inputs_exit_2_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Not a git repo, no --all
+            res = self._run_cli(tmp)
+            self.assertEqual(res.returncode, 2)
+            self.assertNotIn("Traceback", res.stderr)
+
+            # Failing baseline
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("x = 1\n")
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write("import unittest\nclass T(unittest.TestCase):\n    def test_f(self): self.fail('x')\n")
+            res2 = self._run_cli(tmp, "--all")
+            self.assertEqual(res2.returncode, 2)
+            self.assertNotIn("Traceback", res2.stderr)
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_no_changed_lines_exits_0(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "a.py"), "w") as f:
+                f.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+            res = self._run_cli(tmp)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("No changed lines to mutate.", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

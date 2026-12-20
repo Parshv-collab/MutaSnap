@@ -1,0 +1,59 @@
+"""Diff scoping for MutaSnap."""
+import os
+import re
+import subprocess
+
+SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", ".mutasnap"}
+
+
+def is_test_file(rel_path):
+    """Return True if rel_path is a test file or inside a test directory."""
+    parts = os.path.normpath(rel_path).split(os.sep)
+    return any(p.lower() in ("test", "tests") for p in parts[:-1]) or (
+        parts[-1].startswith("test_") or parts[-1].endswith("_test.py")
+    )
+
+
+def parse_diff(diff_text):
+    """Parse unified -U0 diff text into {rel_path: set_of_changed_linenos}."""
+    changed, cur = {}, None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            # Ignore deleted files (+++ /dev/null) since there is no new file to mutate.
+            cur = line[6:].strip() if line.startswith("+++ b/") else None
+        elif cur and (m := re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)):
+            start, count = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
+            # count == 0 marks pure deletions in the old file; only new/modified lines can be mutated.
+            if count > 0:
+                changed.setdefault(cur, set()).update(range(start, start + count))
+    return changed
+
+
+def changed_lines(root, base="HEAD", src="."):
+    """Return {rel_path: set_of_linenos} for changed non-test .py files."""
+    try:
+        # -U0 omits unchanged context lines so hunk headers give exact modified line ranges.
+        res = subprocess.run(["git", "-C", root, "diff", "-U0", base], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise RuntimeError("git is not installed or not on PATH.")
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr.strip() or "git diff failed").splitlines()[0])
+    s = os.path.normpath(src)
+    # Exclude test files so mutations only probe production code, never test assertions.
+    return {
+        os.path.normpath(k): v for k, v in parse_diff(res.stdout).items()
+        if k.endswith(".py") and not is_test_file(k) and v and os.path.isfile(os.path.join(root, k))
+        and (s == "." or os.path.normpath(k).startswith(s + os.sep))
+    }
+
+
+def all_source_lines(root, src="."):
+    """Return {rel_path: None} for all non-test .py files under src."""
+    out = {}
+    for d, dirs, files in os.walk(os.path.normpath(os.path.join(root, src))):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x.lower() not in ("test", "tests")]
+        for f in sorted(files):
+            rel = os.path.normpath(os.path.relpath(os.path.join(d, f), root))
+            if f.endswith(".py") and not is_test_file(rel):
+                out[rel] = None
+    return out

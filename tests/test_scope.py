@@ -1,0 +1,68 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from mutasnap.scope import all_source_lines, changed_lines, is_test_file, parse_diff
+
+
+class TestScope(unittest.TestCase):
+    def test_is_test_file(self):
+        self.assertTrue(is_test_file("tests/foo.py"))
+        self.assertTrue(is_test_file("pkg/test/bar.py"))
+        self.assertTrue(is_test_file("pkg/test_a.py"))
+        self.assertTrue(is_test_file("pkg/a_test.py"))
+        self.assertFalse(is_test_file("pkg/pricing.py"))
+        self.assertFalse(is_test_file("testing/pricing.py"))
+
+    def test_parse_diff_ignores_deletions(self):
+        diff = "\n".join([
+            "+++ b/app.py",
+            "@@ -10,2 +10,0 @@",
+            "-old1",
+            "-old2",
+            "@@ -20 +20,2 @@",
+            "+new1",
+            "+new2",
+            "@@ -30 +32 @@",
+            "+single",
+        ])
+        self.assertEqual(parse_diff(diff), {"app.py": {20, 21, 32}})
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_git_repo_changed_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("a = 1\nb = 2\nc = 3\n")
+            with open(os.path.join(tmp, "README.md"), "w") as f:
+                f.write("hi\n")
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write("import unittest\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+
+            # Modify app.py (delete line 1, change line 3), modify README.md and test_app.py
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("b = 2\nc = 4\n")
+            with open(os.path.join(tmp, "README.md"), "w") as f:
+                f.write("hello\n")
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write("import unittest\n# edit\n")
+
+            got = changed_lines(tmp, "HEAD", ".")
+            self.assertEqual(got, {"app.py": {2}})
+            self.assertEqual(all_source_lines(tmp, "."), {"app.py": None})
+
+    def test_not_a_git_repo_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError):
+                changed_lines(tmp, "HEAD", ".")
+
+
+if __name__ == "__main__":
+    unittest.main()

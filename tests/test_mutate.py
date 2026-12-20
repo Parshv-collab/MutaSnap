@@ -1,0 +1,90 @@
+import ast
+import unittest
+
+from mutasnap.mutate import find_sites, make_mutant
+
+
+class TestMutate(unittest.TestCase):
+    def test_all_operators_valid_syntax(self):
+        src = (
+            "def f(a, b):\n"
+            "    if a < b and not (a == 0):\n"
+            "        x = a + b\n"
+            "        x += 1\n"
+            "        print(x)\n"
+            "        return True\n"
+            "    while a >= b or a != 1:\n"
+            "        a = a * b\n"
+            "        return a / b\n"
+            "    return None\n"
+        )
+        sites = find_sites(src, None)
+        self.assertGreater(len(sites), 10)
+        mutated_texts = []
+        for s in sites:
+            res = make_mutant(src, s)
+            self.assertIsNotNone(res)
+            mut_src, _ = res
+            ast.parse(mut_src)
+            mutated_texts.append(mut_src)
+        # Check specific mutations appeared
+        joined = "\n---\n".join(mutated_texts)
+        self.assertIn("<=", joined)
+        self.assertIn(" or ", joined)
+        self.assertIn("a - b", joined)
+        self.assertIn("return False", joined)
+        self.assertIn("return None", joined)
+        self.assertIn("pass", joined)
+
+    def test_never_mutate_docstrings_strings_annotations_main(self):
+        src = (
+            '"""Module docstring 0 + 1."""\n'
+            "def f(x: 0 == 1) -> True:\n"
+            '    """Func docstring."""\n'
+            '    s = "0 == 1"\n'
+            "    y: 1 + 0 = 5\n"
+            "    return (s, y)\n"
+            "\n"
+            'if __name__ == "__main__":\n'
+            "    z = 1 + 0\n"
+        )
+        sites = find_sites(src, None)
+        # Only s = ..., return ..., and maybe y? AnnAssign is not in del_stmt, so only s= and return
+        self.assertEqual(len(sites), 2)
+        for s in sites:
+            mut_src, _ = make_mutant(src, s)
+            self.assertIn('"""Module docstring 0 + 1."""', mut_src)
+            self.assertIn('"""Func docstring."""', mut_src)
+            self.assertIn("z = 1 + 0", mut_src)
+            self.assertIn("-> True:", mut_src)
+            self.assertIn("x: 0 == 1", mut_src)
+            self.assertIn("y: 1 + 0 = 5", mut_src)
+
+    def test_bool_not_mutated_as_int(self):
+        src = "x = True\n"
+        sites = find_sites(src, None)
+        kinds = [s[1] for s in sites]
+        self.assertIn("bool", kinds)
+        self.assertNotIn("int", kinds)
+        bool_site = [s for s in sites if s[1] == "bool"][0]
+        mut_src, mut_seg = make_mutant(src, bool_site)
+        self.assertEqual(mut_seg, "False")
+        self.assertIn("x = False", mut_src)
+
+    def test_line_numbers_preserved_across_comments_and_blanks(self):
+        src = (
+            "# header comment\n"
+            "\n"
+            "# another comment\n"
+            "def g(n):\n"
+            "    # inner comment\n"
+            "\n"
+            "    return n + 1\n"
+        )
+        sites = find_sites(src, {7})
+        self.assertTrue(all(s[3] == 7 for s in sites))
+        self.assertTrue(any("n + 1" in s[4] for s in sites))
+
+
+if __name__ == "__main__":
+    unittest.main()
