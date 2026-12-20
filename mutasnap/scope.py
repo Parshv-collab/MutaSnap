@@ -34,7 +34,7 @@ def changed_lines(root, base="HEAD", src="."):
     # -c flags override user git config (noprefix, mnemonicPrefix, color.diff, quotePath) that break parse_diff.
     cmd = ["git", "-C", root, "-c", "color.diff=never", "-c", "diff.noprefix=false",
            "-c", "diff.mnemonicPrefix=false", "-c", "core.quotePath=false", "diff", "-U0", "--relative", base]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise RuntimeError((res.stderr.strip() or "git diff failed").splitlines()[0])
     s = os.path.normpath(src)
