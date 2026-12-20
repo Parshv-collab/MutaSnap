@@ -55,24 +55,24 @@ def main(argv=None):
         print("Error: --jobs and --max-mutants must be >= 1.", file=sys.stderr)
         return 2
     root = os.getcwd()
+    originals, mutants = {}, []
     try:
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
         if not scope:
             print("No changed lines to mutate.")
             return 0
         line_map, imp, dur = build_coverage(root, args.tests)
-    except (RuntimeError, OSError) as exc:
+        for rel, allowed in sorted(scope.items()):
+            with open(os.path.join(root, rel), "r", encoding="utf-8") as fh:
+                originals[rel] = fh.read()
+            for site in find_sites(originals[rel], allowed):
+                if res := make_mutant(originals[rel], site):
+                    # Prefer per-test coverage; fall back to full suite only when the line ran solely at import time.
+                    tests = line_map.get((rel, site[3])) or ("ALL" if (rel, site[3]) in imp else [])
+                    mutants.append((rel, site[3], site[4], res[1], res[0], tests))
+    except (RuntimeError, OSError, SyntaxError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    originals, mutants = {}, []
-    for rel, allowed in sorted(scope.items()):
-        with open(os.path.join(root, rel), "r", encoding="utf-8") as fh:
-            originals[rel] = fh.read()
-        for site in find_sites(originals[rel], allowed):
-            if res := make_mutant(originals[rel], site):
-                # Prefer per-test coverage; fall back to full suite only when the line ran solely at import time.
-                tests = line_map.get((rel, site[3])) or ("ALL" if (rel, site[3]) in imp else [])
-                mutants.append((rel, site[3], site[4], res[1], res[0], tests))
     if not mutants:
         print("No changed lines to mutate.")
         return 0

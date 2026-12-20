@@ -85,6 +85,46 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(res.returncode, 0)
             self.assertIn("No changed lines to mutate.", res.stdout)
 
+    def test_unparsable_and_non_utf8_exit_2_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_ok.py"), "w") as f:
+                f.write("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): pass\n")
+            # SyntaxError in source
+            with open(os.path.join(tmp, "bad.py"), "w") as f:
+                f.write("def broken(:\n")
+            res1 = self._run_cli(tmp, "--all")
+            self.assertEqual(res1.returncode, 2)
+            self.assertNotIn("Traceback", res1.stderr)
+
+            # Non-UTF-8 bytes in source
+            with open(os.path.join(tmp, "bad.py"), "wb") as f:
+                f.write(b"\xff\xfe\x00\x00")
+            res2 = self._run_cli(tmp, "--all")
+            self.assertEqual(res2.returncode, 2)
+            self.assertNotIn("Traceback", res2.stderr)
+
+    def test_package_tests_all_path_survives_unused_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "pkg"))
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "pkg", "mod.py"), "w") as f:
+                f.write("UNUSED = 1\ndef val():\n    return 5\n")
+            with open(os.path.join(tmp, "tests", "__init__.py"), "w") as f:
+                f.write("")
+            with open(os.path.join(tmp, "tests", "helper.py"), "w") as f:
+                f.write("EXPECTED = 5\n")
+            with open(os.path.join(tmp, "tests", "test_mod.py"), "w") as f:
+                f.write(
+                    "import unittest\nfrom pkg import mod\nfrom .helper import EXPECTED\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_val(self): self.assertEqual(mod.val(), EXPECTED)\n"
+                )
+            res = self._run_cli(tmp, "--all", "--src", "pkg", "--jobs", "2")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("1  ->  0", res.stdout)
+            self.assertIn("2 survived", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

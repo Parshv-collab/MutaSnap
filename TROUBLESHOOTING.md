@@ -35,7 +35,7 @@
 ## 8. Mutants reported as `uncovered`
 - **Symptom**: Lines appear under `Uncovered (no test runs this line):`.
 - **Cause**: No `unittest` case executed that line on the main thread during baseline coverage collection.
-- **Remedy**: Add a test that calls the function or branch. (Note: code executed only in background threads is not traced by `sys.settrace`.)
+- **Remedy**: Add a test that calls the function or branch. (Note: code executed only in background threads, in child `subprocess` calls, or after a test calls `sys.settrace(None)` is not captured by baseline tracing.)
 
 ## 9. Equivalent survivors
 - **Symptom**: A mutant survives even though your tests cover the line thoroughly (for example, `discount > 0` -> `discount >= 0` when subtracting `0`).

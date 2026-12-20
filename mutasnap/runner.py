@@ -18,9 +18,10 @@ def _run_one(work_dir, tests_dir, mutant, orig_text, timeout):
     target = os.path.join(work_dir, rel)
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([work_dir, os.path.join(work_dir, tests_dir)]))
     # Pass -B to disable .pyc writing so rapid overwrites within 1 second never hit stale bytecode caches.
-    cmd = [sys.executable, "-B", "-m", "unittest"]
-    # Import-time-only mutants run the full suite because module import runs before any single test.
-    cmd.extend(["discover", "-s", tests_dir] if tests == "ALL" else tests)
+    # Mirror build_coverage top_level_dir so package-style tests using relative imports work on ALL runs.
+    top = "." if os.path.isfile(os.path.join(work_dir, tests_dir, "__init__.py")) else tests_dir
+    disc = ["discover", "-s", tests_dir, "-t", top]
+    cmd = [sys.executable, "-B", "-m", "unittest"] + (disc if tests == "ALL" else tests)
     try:
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(mut_src)

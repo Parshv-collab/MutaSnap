@@ -29,7 +29,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 - **Input**: `argv` (defaults to `sys.argv[1:]`) and current working directory (`os.getcwd()`).
 - **Output**: stdout report (or `"No changed lines to mutate."`), stderr error message on failure, and process exit code (`0`, `1`, or `2`).
 - **Responsibility**: Validates `--jobs >= 1` and `--max-mutants >= 1`, resolves scope, runs baseline coverage, generates mutants, applies `--max-mutants` truncation, invokes `run_mutants`, prints the report, and enforces `--min-score`.
-- **Failure cases**: Invalid flags trigger `argparse` exit `2`. Invalid `--jobs`/`--max-mutants` or `(RuntimeError, OSError)` from scoping/coverage print one line to `stderr` and return `2`.
+- **Failure cases**: Invalid flags trigger `argparse` exit `2`. Invalid `--jobs`/`--max-mutants` or `(RuntimeError, OSError, SyntaxError, ValueError)` from scoping, coverage, file reading, or AST parsing print one line to `stderr` and return `2`.
 
 ## 3. Git diff scoping
 
@@ -37,7 +37,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `root` directory, `base` ref (default `HEAD`), `src` directory (default `.`).
 - **Output**: Dict `{rel_path: set_of_linenos}` in diff mode, or `{rel_path: None}` in `--all` mode (`None` means all lines in the file are in scope).
-- **Responsibility**: Runs `git -C <root> diff -U0 <base>` via `subprocess.run`. Filters out non-`.py` files, test files (any path with a `test`/`tests` directory segment case-insensitively, or basename matching `test_*.py` / `*_test.py`), deleted files (files no longer on disk), and files outside `--src` when `--src != "."`.
+- **Responsibility**: Runs `git -C <root> diff -U0 --relative <base>` via `subprocess.run` (`--relative` keeps paths relative to `root` even when invoked from a subdirectory). Filters out non-`.py` files, test files (any path with a `test`/`tests` directory segment case-insensitively, or basename matching `test_*.py` / `*_test.py`), deleted files (files no longer on disk), and files outside `--src` when `--src != "."`.
 - **Failure cases**: Missing `git` (`FileNotFoundError`) or non-zero `git diff` return code (not a Git repo, bad ref) raises `RuntimeError`, resulting in exit `2`.
 - **Design decision**: `-U0` removes context lines so hunk headers directly encode changed line ranges without needing to inspect diff body lines.
 
@@ -122,7 +122,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Responsibility**: For each mutant at `(rel, lineno)`:
   - If `(rel, lineno)` is in `line_map`, run only those covering test IDs (`python -B -m unittest <id1> <id2> ...`).
-  - Else if `(rel, lineno)` is in `import_time`, run the full suite (`python -B -m unittest discover -s <tests_dir>`).
+  - Else if `(rel, lineno)` is in `import_time`, run the full suite (`python -B -m unittest discover -s <tests_dir> -t <top>`, where `<top>` is `.` when `tests_dir/__init__.py` exists, or `tests_dir` otherwise).
   - Else (`[]`), do not spawn a subprocess and return `"uncovered"`.
 
 ## 14. Timeout handling

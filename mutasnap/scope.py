@@ -33,7 +33,8 @@ def changed_lines(root, base="HEAD", src="."):
     """Return {rel_path: set_of_linenos} for changed non-test .py files."""
     try:
         # -U0 omits unchanged context lines so hunk headers give exact modified line ranges.
-        res = subprocess.run(["git", "-C", root, "diff", "-U0", base], capture_output=True, text=True)
+        # --relative keeps paths relative to root when invoked from a subdirectory of a git repo.
+        res = subprocess.run(["git", "-C", root, "diff", "-U0", "--relative", base], capture_output=True, text=True)
     except FileNotFoundError:
         raise RuntimeError("git is not installed or not on PATH.")
     if res.returncode != 0:

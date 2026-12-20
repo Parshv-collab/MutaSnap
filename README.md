@@ -249,9 +249,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for a stage-by-stage breakdown.
 - **`unittest` only**: test discovery and execution use Python's `unittest` runner (`pytest` is not supported).
 - **Equivalent mutants**: MutaSnap cannot automatically distinguish equivalent mutants from real test gaps.
 - **Line-level AST mutations**: mutations are small syntactic edits and do not model multi-line or architectural bugs.
-- **Untracked files**: `git diff` ignores untracked files; run `git add -N <file>` to include new files in differential mode.
+- **Untracked files & Git diff config**: `git diff` ignores untracked files; run `git add -N <file>` to include new files in differential mode. `parse_diff` also expects standard `+++ b/...` headers (settings like `diff.noprefix`, `diff.mnemonicPrefix`, or `color.diff=always` are not handled).
 - **Shared-state risks with parallel workers**: `--jobs N` gives each worker its own copy of the project directory, but tests that touch external databases, ports, or fixed `/tmp` paths can still interfere across workers.
-- **`sys.settrace` and threads**: `sys.settrace` only traces the main thread during baseline coverage collection; lines executed solely inside spawned threads may be reported as uncovered.
+- **`sys.settrace` and threads / subprocesses / nested tracers**: `sys.settrace` only traces the main thread of the current Python process during baseline coverage collection. Code executed only in spawned threads, in child `subprocess` calls, or after a test calls `sys.settrace(None)` will not be attributed to tests and may be reported as `uncovered`.
 - **Local execution (not a sandbox)**: target code and tests execute locally with your user permissions.
 - **Environmental and external-state dependencies**: tests that depend on environment variables, network access, or paths outside the repository behave identically inside temporary copies.
 - **Timeout interpretation**: a mutant exceeding `max(5.0, 3.0 * baseline_duration)` seconds is classified as `killed` (assuming an infinite loop or hang); very slow or noisy machines could cause false kills.
