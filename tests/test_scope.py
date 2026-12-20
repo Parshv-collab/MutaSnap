@@ -108,6 +108,16 @@ class TestScope(unittest.TestCase):
                 f.write("x = 2\n")
             self.assertEqual(changed_lines(tmp, "HEAD", "."), {"café.py": {1}})
 
+    def test_root_skip_dirs_not_dropped_when_nested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "build"))
+            os.makedirs(os.path.join(tmp, "pkg", "build"))
+            with open(os.path.join(tmp, "build", "ignored.py"), "w") as f:
+                f.write("x = 1\n")
+            with open(os.path.join(tmp, "pkg", "build", "kept.py"), "w") as f:
+                f.write("x = 1\n")
+            self.assertEqual(all_source_lines(tmp, "."), {os.path.join("pkg", "build", "kept.py"): None})
+
     def test_not_a_git_repo_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(RuntimeError):

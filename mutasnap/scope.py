@@ -3,7 +3,8 @@ import os
 import re
 import subprocess
 
-SKIP_DIRS = set(".git __pycache__ .venv venv env .tox build dist node_modules .eggs .mutasnap".split())
+SKIP_DIRS = set(".git __pycache__ .venv venv .tox node_modules .eggs .mutasnap".split())
+ROOT_SKIP = {"env", "build", "dist"}
 
 
 def is_test_file(rel_path):
@@ -50,7 +51,8 @@ def all_source_lines(root, src="."):
     """Return {rel_path: None} for all non-test .py files under src."""
     out = {}
     for d, dirs, files in os.walk(os.path.normpath(os.path.join(root, src))):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x.lower() not in ("test", "tests")]
+        rskip = ROOT_SKIP if d == os.path.normpath(root) else ()
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x not in rskip and x.lower() not in ("test", "tests")]
         for f in sorted(files):
             rel = os.path.normpath(os.path.relpath(os.path.join(d, f), root))
             if f.endswith(".py") and not is_test_file(rel):

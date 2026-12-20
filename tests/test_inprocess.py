@@ -33,51 +33,49 @@ class TestInProcess(unittest.TestCase):
         kept = [Result("a.py", i, f"o{i}", f"m{i}", ["t1"], "survived") for i in range(1, 20)] + [
             Result("a.py", i, f"o{i}", f"m{i}", [], "uncovered") for i in range(20, 23)
         ]
-        text, score = _format_report(1, 22, kept, 2, True, dropped=2)
+        text, score = _format_report(1, kept, 2, True, dropped=2)
         self.assertEqual(score, 0.0)
-        self.assertIn("2 workers", text)
-        self.assertIn("Survived (covered, but no test noticed):", text)
+        self.assertIn("2 workers (truncated) (2 dropped)", text)
+        self.assertIn("Survived (covered, but no test noticed; some may be equivalent):", text)
+        self.assertIn("[tests: 1 (t1)]", text)
         self.assertIn("Uncovered (no test runs this line):", text)
         self.assertIn("a.py:20  o20  ->  m20", text)
         self.assertNotIn("a.py:21  o21  ->  m21", text)
         self.assertIn("... and 2 more", text)
-        self.assertIn("Note: truncated to 22 mutants (--max-mutants).", text)
-        self.assertIn("Note: 2 mutants could not be generated.", text)
-        self.assertIn("Note: some survivors may be equivalent mutants.", text)
 
         # Exactly 20 survivors -> uncovered section omitted
         kept20 = [Result("a.py", i, f"o{i}", f"m{i}", ["t1"], "survived") for i in range(1, 21)] + [
             Result("a.py", 21, "o21", "m21", [], "uncovered")
         ]
-        text20, _ = _format_report(1, 21, kept20, 1, False)
+        text20, _ = _format_report(1, kept20, 1, False)
         self.assertNotIn("Uncovered (no test runs this line):", text20)
-        self.assertNotIn("--max-mutants", text20)
+        self.assertNotIn("(truncated)", text20)
 
-        # 21 survivors -> only 20 shown + "... and 1 more" + crash/assert split
+        # 21 survivors -> only 20 shown + "... and 1 more" + both scores + rounded gate
         kept21 = [Result("a.py", i, f"o{i}", f"m{i}", ["t1"], "survived") for i in range(1, 22)] + [
             Result("a.py", 22, "o22", "m22", ["t1"], "killed"),
             Result("a.py", 23, "o23", "m23", ["t1"], "crashed"),
         ]
-        text21, score21 = _format_report(1, 23, kept21, 1, False)
+        text21, score21 = _format_report(1, kept21, 1, False)
         self.assertIn("a.py:20  o20  ->  m20", text21)
         self.assertNotIn("a.py:21  o21  ->  m21", text21)
         self.assertIn("... and 1 more", text21)
-        self.assertIn("2 killed [1a/1c]", text21)
-        self.assertAlmostEqual(score21, 200.0 / 23)
+        self.assertIn("8.7% (4.3% assertion-only)", text21)
+        self.assertIn("1 assert, 1 crash", text21)
+        self.assertEqual(score21, 8.7)
 
         # 0 kept mutants -> 0.0% (safe fail-closed when all dropped)
-        text0, score0 = _format_report(1, 0, [], 1, False, dropped=3)
+        text0, score0 = _format_report(1, [], 1, False, dropped=3)
         self.assertEqual(score0, 0.0)
-        self.assertIn("0.0%", text0)
-        self.assertIn("3 mutants could not be generated.", text0)
-        self.assertNotIn("equivalent mutants", text0)
+        self.assertIn("0.0% (0.0% assertion-only)", text0)
+        self.assertIn("(3 dropped)", text0)
 
         # ALL tests label + GITHUB_ACTIONS warning
         old_gha = os.environ.get("GITHUB_ACTIONS")
         os.environ["GITHUB_ACTIONS"] = "true"
         try:
-            text_all, _ = _format_report(1, 1, [Result("a.py", 1, "x = 1", "pass", "ALL", "survived")], 1, False)
-            self.assertIn("[tests run: all]", text_all)
+            text_all, _ = _format_report(1, [Result("a.py", 1, "x = 1", "pass", "ALL", "survived")], 1, False)
+            self.assertIn("[tests: all]", text_all)
             self.assertIn("::warning file=a.py,line=1::mutant survived: x = 1 -> pass", text_all)
         finally:
             if old_gha is None:
@@ -119,14 +117,14 @@ class TestInProcess(unittest.TestCase):
                     rc = main(["--all", "--jobs", "1", "--max-mutants", "1", "--min-score", "100"])
                 self.assertEqual(rc, 0)
                 self.assertIn("1 mutants", out.getvalue())
-                self.assertIn("--max-mutants", out.getvalue())
+                self.assertIn("(truncated)", out.getvalue())
 
                 # Exact --max-mutants == total mutants (3) -> no truncation note; --min-score 101 -> exit 1
                 out_eq = io.StringIO()
                 with contextlib.redirect_stdout(out_eq):
                     rc_eq = main(["--all", "--jobs", "1", "--max-mutants", "3", "--min-score", "101"])
                 self.assertEqual(rc_eq, 1)
-                self.assertNotIn("--max-mutants", out_eq.getvalue())
+                self.assertNotIn("(truncated)", out_eq.getvalue())
 
                 # Empty mutants (comment-only file) -> exit 0
                 with open(os.path.join(tmp, "app.py"), "w") as f:

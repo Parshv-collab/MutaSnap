@@ -21,32 +21,28 @@ def _parse_args(argv):
     return p.parse_args(argv)
 
 
-def _format_report(n_files, n_lines, kept, jobs, truncated, dropped=0):
+def _format_report(n_files, kept, jobs, truncated, dropped=0):
     killed, crashed = sum(1 for r in kept if r.status == "killed"), sum(1 for r in kept if r.status == "crashed")
     surv = sorted((r for r in kept if r.status == "survived"), key=lambda r: (r.rel, r.lineno))
     uncov = sorted((r for r in kept if r.status == "uncovered"), key=lambda r: (r.rel, r.lineno))
     total = len(kept)
-    score = (100.0 * (killed + crashed) / total) if total else 0.0
+    score = round(100.0 * (killed + crashed) / total, 1) if total else 0.0
+    apct = round(100.0 * killed / total, 1) if total else 0.0
+    flags = (" (truncated)" if truncated else "") + (f" ({dropped} dropped)" if dropped else "")
     out = [
-        f"MutaSnap: {n_files} files, {n_lines} lines, {total} mutants, {jobs} workers",
-        f"Score: {score:.1f}% ({killed + crashed} killed [{killed}a/{crashed}c], {len(surv)} surv, {len(uncov)} uncov)",
+        f"MutaSnap: {n_files} files, {total} mutants, {jobs} workers{flags}",
+        f"Score: {score:.1f}% ({apct:.1f}% assertion-only)",
+        f"Breakdown: {killed} assert, {crashed} crash, {len(surv)} survived, {len(uncov)} uncovered",
     ]
     if surv:
-        out += ["\nSurvived (covered, but no test noticed):"] + [
-            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}  [tests run: {'all' if r.tests == 'ALL' else len(r.tests)}]"
-            for r in surv[:20]
+        tinfo = lambda t: "all" if t == "ALL" else f"{len(t)} ({', '.join(t[:2])})"
+        out += ["\nSurvived (covered, but no test noticed; some may be equivalent):"] + [
+            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}  [tests: {tinfo(r.tests)}]" for r in surv[:20]
         ] + ([f"  ... and {len(surv) - 20} more"] if len(surv) > 20 else [])
     if uncov and len(surv) < 20:
-        cap = 20 - len(surv)
         out += ["\nUncovered (no test runs this line):"] + [
-            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}" for r in uncov[:cap]
-        ] + ([f"  ... and {len(uncov) - cap} more"] if len(uncov) > cap else [])
-    if truncated:
-        out.append(f"Note: truncated to {total} mutants (--max-mutants).")
-    if dropped:
-        out.append(f"Note: {dropped} mutants could not be generated.")
-    if surv:
-        out.append("Note: some survivors may be equivalent mutants.")
+            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}" for r in uncov[: 20 - len(surv)]
+        ] + ([f"  ... and {len(uncov) - (20 - len(surv))} more"] if len(uncov) > 20 - len(surv) else [])
     if os.environ.get("GITHUB_ACTIONS"):
         out += [f"::warning file={r.rel},line={r.lineno}::mutant survived: {r.orig} -> {r.mut}" for r in surv[:20]]
     return "\n".join(out), score
@@ -79,8 +75,7 @@ def main(argv=None):
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     kept = [Result(r, s.lineno, s.orig, seg, t, st) for (r, s, t), (st, seg) in zip(items, results) if st]
-    n_lines = sum(len(originals[r].splitlines()) if v is None else len(v) for r, v in scope.items())
-    text, score = _format_report(len(scope), n_lines, kept, args.jobs, trunc, len(items) - len(kept))
+    text, score = _format_report(len(scope), kept, args.jobs, trunc, len(items) - len(kept))
     print(text)
     return 1 if args.min_score is not None and score < args.min_score else 0
 

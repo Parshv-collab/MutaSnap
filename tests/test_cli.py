@@ -27,7 +27,7 @@ class TestCLI(unittest.TestCase):
             self._setup_demo(tmp, "test_weak.py")
             res_weak = self._run_cli(tmp, "--all")
             self.assertEqual(res_weak.returncode, 0, res_weak.stderr)
-            self.assertIn("Survived (covered, but no test noticed):", res_weak.stdout)
+            self.assertIn("Survived (covered, but no test noticed", res_weak.stdout)
             self.assertIn("Uncovered (no test runs this line):", res_weak.stdout)
             with open(os.path.join(tmp, "pricing.py")) as fh:
                 self.assertIn("loyalty_bonus", fh.read())
@@ -43,7 +43,7 @@ class TestCLI(unittest.TestCase):
             # --max-mutants truncates and reports
             res_max = self._run_cli(tmp, "--all", "--max-mutants", "2")
             self.assertEqual(res_max.returncode, 0)
-            self.assertIn("--max-mutants", res_max.stdout)
+            self.assertIn("(truncated)", res_max.stdout)
 
         with tempfile.TemporaryDirectory() as tmp:
             self._setup_demo(tmp, "test_strong.py")
@@ -123,7 +123,7 @@ class TestCLI(unittest.TestCase):
             res = self._run_cli(tmp, "--all", "--src", "pkg", "--jobs", "2")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("1  ->  0", res.stdout)
-            self.assertIn("2 surv", res.stdout)
+            self.assertIn("2 survived", res.stdout)
 
     def test_src_layout_supported(self):
         with tempfile.TemporaryDirectory() as tmp:

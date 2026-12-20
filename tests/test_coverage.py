@@ -53,6 +53,24 @@ class TestCoverage(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 build_coverage(tmp, "tests")
 
+    def test_thread_execution_is_traced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "worker.py"), "w") as f:
+                f.write("def work():\n    return 99\n")
+            with open(os.path.join(tmp, "tests", "test_worker.py"), "w") as f:
+                f.write(
+                    "import threading, unittest, worker\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_thread(self):\n"
+                    "        out = []\n"
+                    "        t = threading.Thread(target=lambda: out.append(worker.work()))\n"
+                    "        t.start(); t.join()\n"
+                    "        self.assertEqual(out, [99])\n"
+                )
+            line_map, _, _ = build_coverage(tmp, "tests")
+            self.assertEqual(line_map[("worker.py", 2)], ["test_worker.T.test_thread"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,8 +60,8 @@ mutasnap --base $(git merge-base main HEAD)
 ```
 
 4. Read the report:
-   - **Killed**: broken down into `[Na/Mc]` — assertion failures vs runtime crashes (`NameError`/`TypeError` heuristic) and timeouts.
-   - **Survived**: a test ran the mutated line and passed — an assertion gap (or an equivalent mutant).
+   - **Killed**: broken down into `assert` vs `crash` (heuristic checking `AssertionError` in `stderr`; note that mutating a production `assert` statement also raises `AssertionError` and is counted under `assert`), alongside an explicit `assertion-only` percentage.
+   - **Survived**: a test ran the mutated line and passed — lists the covering test IDs (`[tests: N (id1, id2)]`) so you know exactly which test needs an assertion.
    - **Uncovered**: no test executed that line on the main thread during baseline coverage.
 
 ## 5. CLI reference
@@ -92,15 +92,16 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 
 Every kept mutant receives one of four statuses:
 
-- **Killed (`assert`)**: a covering test failed with `AssertionError` in `stderr`, or timed out (`max(5.0, 3.0 * baseline_duration)` seconds).
+- **Killed (`assert`)**: a covering test failed with `AssertionError` in `stderr` (or timed out at `max(5.0, 3.0 * baseline_duration)` seconds). *Note: mutating a production `assert` statement also raises `AssertionError`, so it registers as an assertion kill.*
 - **Crashed (`crash`)**: a covering test exited non-zero without `AssertionError` in `stderr` (for example, `NameError` or `TypeError` after deleting an assignment). *Note: checking `b"AssertionError"` in `stderr` is a heuristic.*
 - **Survived**: the line was covered, all selected tests passed.
 - **Uncovered**: no test executed that line during baseline coverage (not executed; reported separately).
 
-Formula (rounded to 1 decimal place, matching `--min-score`):
+Both the combined score and the assertion-only score are displayed (rounded once with `round(..., 1)` so the displayed score and `--min-score` always agree):
 
 ```text
-score = (assert_killed + crash_killed) / (assert_killed + crash_killed + survived + uncovered)
+score          = round(100.0 * (assert_killed + crash_killed) / total, 1)
+assertion-only = round(100.0 * assert_killed / total, 1)
 ```
 
 If all generated mutants fail `compile()`, `score` is `0.0%` (never `100.0%`) and the dropped count is printed.
@@ -129,31 +130,32 @@ The demo project in [`tests/demo/`](tests/demo/pricing.py) has `pricing.py` (`to
 Editing line 3 (`if qty >= 10:` → `if qty >= 5:`) and running `python3 -m mutasnap` (0.43s):
 
 ```text
-MutaSnap: 1 files, 1 lines, 3 mutants, 1 workers
-Score: 0.0% (0 killed [0a/0c], 3 surv, 0 uncov)
+MutaSnap: 1 files, 3 mutants, 1 workers
+Score: 0.0% (0.0% assertion-only)
+Breakdown: 0 assert, 0 crash, 3 survived, 0 uncovered
 
-Survived (covered, but no test noticed):
-  pricing.py:3  qty >= 5  ->  not qty >= 5  [tests run: 2]
-  pricing.py:3  qty >= 5  ->  qty > 5  [tests run: 2]
-  pricing.py:3  5  ->  6  [tests run: 2]
-Note: some survivors may be equivalent mutants.
+Survived (covered, but no test noticed; some may be equivalent):
+  pricing.py:3  qty >= 5  ->  not qty >= 5  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:3  qty >= 5  ->  qty > 5  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:3  5  ->  6  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
 ```
 
 ### Whole-file (`--all --jobs 2`) weak → +1 assertion → strong
 
-1. **Weak suite** (`test_weak.py`, 0.77s): `Score: 14.3% (3 killed [1a/2c], 11 surv, 7 uncov)`
+1. **Weak suite** (`test_weak.py`, 0.78s): `Score: 14.3% (4.8% assertion-only)` (`1 assert, 2 crash, 11 survived, 7 uncovered`)
 2. **Add one assertion** (`self.assertEqual(pricing.total_price(100, 10), 900.0)`), rerun (0.76s):
 
 ```text
-MutaSnap: 1 files, 13 lines, 21 mutants, 2 workers
-Score: 42.9% (9 killed [7a/2c], 5 surv, 7 uncov)
+MutaSnap: 1 files, 21 mutants, 2 workers
+Score: 42.9% (33.3% assertion-only)
+Breakdown: 7 assert, 2 crash, 5 survived, 7 uncovered
 
-Survived (covered, but no test noticed):
-  pricing.py:5  discount > 0  ->  not discount > 0  [tests run: 2]
-  pricing.py:5  discount > 0  ->  discount >= 0  [tests run: 2]
-  pricing.py:5  0  ->  1  [tests run: 2]
-  pricing.py:6  total = total - discount  ->  pass  [tests run: 1]
-  pricing.py:6  total - discount  ->  total + discount  [tests run: 1]
+Survived (covered, but no test noticed; some may be equivalent):
+  pricing.py:5  discount > 0  ->  not discount > 0  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:5  discount > 0  ->  discount >= 0  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:5  0  ->  1  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:6  total = total - discount  ->  pass  [tests: 1 (test_pricing.TestPricingWeak.test_bulk_order)]
+  pricing.py:6  total - discount  ->  total + discount  [tests: 1 (test_pricing.TestPricingWeak.test_bulk_order)]
 
 Uncovered (no test runs this line):
   pricing.py:11  points >= 100  ->  not points >= 100
@@ -163,31 +165,31 @@ Uncovered (no test runs this line):
   pricing.py:12  points + 10  ->  points - 10
   pricing.py:12  10  ->  11
   pricing.py:13  return points  ->  return None
-Note: some survivors may be equivalent mutants.
 ```
 
-3. **Strong suite** (`test_strong.py`, 0.75s): `Score: 61.9% (13 killed [12a/1c], 1 surv, 7 uncov)` — the only covered survivor is the equivalent mutant `pricing.py:5  discount > 0  ->  discount >= 0`.
+3. **Strong suite** (`test_strong.py`, 0.73s): `Score: 61.9% (57.1% assertion-only)` (`12 assert, 1 crash, 1 survived, 7 uncovered`) — the only covered survivor is the equivalent mutant `pricing.py:5  discount > 0  ->  discount >= 0`.
 
 ### Dogfooding: MutaSnap on itself
 
-Running MutaSnap on `mutasnap/` (`python3 -m mutasnap --all --src mutasnap --jobs 4`, 1m23s):
+Running MutaSnap on `mutasnap/` (`python3 -m mutasnap --all --src mutasnap --jobs 4`, 1m15s):
 
 ```text
-MutaSnap: 6 files, 380 lines, 383 mutants, 4 workers
-Score: 79.1% (303 killed [145a/158c], 53 surv, 27 uncov)
+MutaSnap: 6 files, 413 mutants, 4 workers
+Score: 78.0% (38.7% assertion-only)
+Breakdown: 160 assert, 162 crash, 55 survived, 36 uncovered
 ```
 
-The 27 uncovered mutants are mainly in `runner.py` worker threads / subprocess CLI paths that execute outside main-thread `sys.settrace` attribution, and the 53 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
+The 36 uncovered mutants are mainly in `runner.py` worker subprocess paths that execute in child Python processes outside `sys.settrace`/`threading.settrace`, and the 55 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
 
 ### Summary of measured runs (Python 3.14.4)
 
-| Target | Mode | Time | Mutants | Score |
+| Target | Mode | Time | Mutants | Score (Assertion-only) |
 |---|---|---|---|---|
-| `pricing.py` (1 changed line) | `git diff` (`--jobs 1`) | 0.43s | 3 | `0.0%` (`0 killed [0a/0c], 3 surv, 0 uncov`) |
-| `pricing.py` + `test_weak.py` | `--all --jobs 2` | 0.77s | 21 | `14.3%` (`3 killed [1a/2c], 11 surv, 7 uncov`) |
-| `pricing.py` + `test_weak.py` (+1 assert) | `--all --jobs 2` | 0.76s | 21 | `42.9%` (`9 killed [7a/2c], 5 surv, 7 uncov`) |
-| `pricing.py` + `test_strong.py` | `--all --jobs 2` | 0.75s | 21 | `61.9%` (`13 killed [12a/1c], 1 surv, 7 uncov`) |
-| `mutasnap/` (6 files, 380 lines) | `--all --jobs 4` | 1m23s | 383 | `79.1%` (`303 killed [145a/158c], 53 surv, 27 uncov`) |
+| `pricing.py` (1 changed line) | `git diff` (`--jobs 1`) | 0.44s | 3 | `0.0%` (`0.0%`) |
+| `pricing.py` + `test_weak.py` | `--all --jobs 2` | 0.78s | 21 | `14.3%` (`4.8%`) |
+| `pricing.py` + `test_weak.py` (+1 assert) | `--all --jobs 2` | 0.76s | 21 | `42.9%` (`33.3%`) |
+| `pricing.py` + `test_strong.py` | `--all --jobs 2` | 0.73s | 21 | `61.9%` (`57.1%`) |
+| `mutasnap/` (6 files, 413 mutants) | `--all --jobs 4` | 1m15s | 413 | `78.0%` (`38.7%`) |
 
 ### Verify in 15 seconds
 
@@ -219,7 +221,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the stage-by-stage breakdown.
 - **Untracked files**: `git diff` ignores untracked files; run `git add -N <file>` to include them in differential mode.
 - **Editable-install shadowing**: although `--src` is prepended to `sys.path` and `PYTHONPATH`, editable installs or site-packages resolution can shadow temporary copies if the project layout relies on non-standard import hooks.
 - **Shared-state risks with parallel workers**: `--jobs N` isolates project files per worker, but tests touching external databases, ports, or fixed `/tmp` paths can interfere.
-- **`sys.settrace` and threads / subprocesses**: `sys.settrace` only traces the main thread of the current Python process during baseline coverage; code executed only in spawned threads or child `subprocess` calls is not attributed to tests.
+- **`sys.settrace` / `threading.settrace` and subprocesses**: `sys.settrace` and `threading.settrace` trace threads in the current Python process during baseline coverage; code executed only in child `subprocess` calls is not attributed to tests.
 - **Local execution (not a sandbox)**: target code and mutants execute locally with your user permissions.
 - **Timeouts & grandchild processes**: mutants exceeding `max(5.0, 3.0 * baseline_duration)` seconds are classified as `killed`; `subprocess.run(..., timeout=...)` kills the direct child process, not detached grandchild processes.
 - **Nondeterministic tests**: flaky tests can cause inconsistent results across runs.
@@ -237,4 +239,5 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for diagnostics and remedies.
 - [TESTING.md](TESTING.md) — verified Python versions, 28-test inventory, and demo reproduction
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common failures and remedies
 - [GLOSSARY.md](GLOSSARY.md) — plain-language definitions
+- [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line walkthrough of key implementation decisions
 - [AI_DISCLOSURE.md](AI_DISCLOSURE.md) — disclosure of AI assistance

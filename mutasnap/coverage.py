@@ -1,6 +1,7 @@
 """Per-test and import-time coverage mapping via sys.settrace."""
 import os
 import sys
+import threading
 import time
 import unittest
 
@@ -27,23 +28,19 @@ def build_coverage(root, tests_dir="tests", src="."):
         if event == "line":
             key = (os.path.normpath(os.path.relpath(afn, root)), frame.f_lineno)
             # Attribute lines outside startTest/stopTest to import_time rather than any single test.
-            if cur[0]:
-                line_map.setdefault(key, set()).add(cur[0])
-            else:
-                import_time.add(key)
+            (line_map.setdefault(key, set()) if cur[0] else import_time).add(cur[0] or key)
         return trace
 
     class CovResult(unittest.TestResult):
         def startTest(self, test):
-            super().startTest(test)
             cur[0] = test.id()
 
         def stopTest(self, test):
             cur[0] = None
-            super().stopTest(test)
 
     t0 = time.monotonic()
     sys.settrace(trace)
+    threading.settrace(trace)
     try:
         suite = unittest.TestLoader().discover(tdir, top_level_dir=root if has_pkg else None)
         if suite.countTestCases() == 0:
@@ -51,7 +48,8 @@ def build_coverage(root, tests_dir="tests", src="."):
         res = CovResult()
         suite.run(res)
     finally:
-        # Restore any outer tracer (e.g. when MutaSnap is run on itself) rather than clearing it.
+        # Restore outer tracer and clear thread hook so nested runs do not blind later tests.
+        threading.settrace(None)
         sys.settrace(old_trace)
         sys.path[:] = old_path
         # Evict modules imported during discovery so repeated in-process runs do not see stale modules.
