@@ -28,7 +28,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `argv` (defaults to `sys.argv[1:]`) and current working directory (`os.getcwd()`).
 - **Output**: stdout report (or `"No changed lines to mutate."`), stderr error message on failure, and process exit code (`0`, `1`, or `2`).
-- **Responsibility**: Validates `--jobs >= 1` and `--max-mutants >= 1`, resolves scope, runs baseline coverage, generates mutants, applies `--max-mutants` truncation, invokes `run_mutants`, prints the report, and enforces `--min-score`.
+- **Responsibility**: Validates `--jobs >= 1`, `--max-mutants >= 1`, and `os.path.isdir(args.src)`; resolves scope; reads source files and enumerates `Site` records (returning `0` immediately if no mutable sites exist); runs baseline coverage; applies `--max-mutants` truncation before generating mutant source; invokes `run_mutants`; filters out any `None` (compile-dropped) results; prints the report; and enforces `--min-score`.
 - **Failure cases**: Invalid flags trigger `argparse` exit `2`. Invalid `--jobs`/`--max-mutants` or `(RuntimeError, OSError, SyntaxError, ValueError)` from scoping, coverage, file reading, or AST parsing print one line to `stderr` and return `2`.
 
 ## 3. Git diff scoping
@@ -55,7 +55,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 **Module**: `mutasnap/mutate.py` (`find_sites`, `_site_specs`, `_skip_ids`, `_is_main_guard`)
 
 - **Input**: Original file source `src` and `allowed_lines` (`set` of line numbers or `None`).
-- **Output**: List of tuples `(idx, kind, arg, lineno, orig_seg)`.
+- **Output**: List of `Site(idx, kind, arg, lineno, orig)` namedtuples.
 - **Responsibility**: Parses `src` with `ast.parse(src)`, collects node IDs to skip (`_skip_ids`), walks `ast.walk(tree)` with `enumerate`, filters to nodes whose `lineno` is in `allowed_lines` (when not `None`), and records candidate mutation specs from `_site_specs`.
 - **Exclusions**:
   - `if __name__ == '__main__':` (or `'__main__' == __name__`) subtrees
@@ -111,9 +111,9 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 **Module**: `mutasnap/runner.py` (`run_mutants`, `_run_one`)
 
-- **Input**: `root`, `tests_dir`, `mutants`, `originals`, `timeout`, `jobs`.
-- **Output**: List of statuses (`"killed"`, `"survived"`, `"uncovered"`), aligned with `mutants`.
-- **Responsibility**: Creates `tempfile.TemporaryDirectory()` and copies `root` into `n = max(1, min(jobs, len(mutants)))` worker subdirectories (`w0..w{n-1}`), ignoring `.git`, `__pycache__`, `.venv`, `venv`, and `.mutasnap`.
+- **Input**: `root`, `tests_dir`, `items` (`(rel, Site, tests)`), `originals`, `timeout`, `jobs`.
+- **Output**: List of `(status, mut_seg)` tuples (`"killed"`, `"survived"`, `"uncovered"`, or `None` if `compile()` failed), aligned with `items`.
+- **Responsibility**: Creates `tempfile.TemporaryDirectory()` and copies `root` into `n = max(1, min(jobs, len(items)))` worker subdirectories (`w0..w{n-1}`), ignoring `.git`, `__pycache__`, `.venv`, `venv`, and `.mutasnap`. Each worker calls `make_mutant(orig_text, site)` lazily inside `_run_one` so `--max-mutants` truncation avoids generating unused mutants and full mutant sources are never accumulated in memory.
 - **Design decision**: Each `_run_one` call writes `mut_src` to the worker copy, runs `python -B -m unittest ...` (`-B` disables `.pyc` bytecode caching so rapid overwrites within 1 second never reuse stale bytecode), and restores `orig_text` in `finally:`. The original repository is never modified.
 
 ## 13. Test selection

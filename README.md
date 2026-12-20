@@ -1,14 +1,16 @@
 # MutaSnap
 
-> "In seconds, MutaSnap shows which of the lines you just changed no test would notice, and the exact change that slipped through."
+> "MutaSnap shows which of the lines you just changed no test would notice, and the exact change that slipped through."
 
 ## 1. Project introduction
 
 MutaSnap is a standalone **differential mutation testing** tool for Python `unittest` projects, implemented using only the Python standard library.
 
-When you modify a Python file and your test suite passes, it is easy to assume your changes are well-tested. In practice, tests often execute a modified line without asserting anything sensitive to its behaviour. MutaSnap solves this by reading `git diff` to locate only the lines you changed, planting one small synthetic bug (a **mutant**) at a time on those lines, running only the `unittest` cases that actually execute each line, and reporting every change that slipped through.
+When you modify a Python file and your test suite passes, it is easy to assume your changes are well-tested. In practice, tests often execute a modified line without asserting anything sensitive to its behaviour. MutaSnap solves this by reading `git diff` to locate only the lines you changed, planting one small synthetic bug (a **mutant**) at a time on those lines, running only the `unittest` cases that actually execute each line (falling back to the full suite for import-time-only lines, shown as `[tests run: all]`), and reporting every change that slipped through.
 
 **Who should use it**: Python developers using `unittest` who want fast feedback on test gaps right after making a change—without waiting for a full-repository mutation run.
+
+**Comparison with existing tools**: Diff-scoped mutation testing is an established idea (Google published on diff-based mutation testing, and tools like Stryker and PIT offer incremental modes). In Python, mature tools such as `mutmut` and `cosmic-ray` target full-suite mutation testing and require external dependencies and configuration; MutaSnap trades broad configurability for zero dependencies (Python stdlib only), default `git diff` scoping, per-test `sys.settrace` selection, and counting uncovered mutants in the score.
 
 ## 2. Why not just run tests or use coverage?
 
@@ -70,7 +72,7 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 
 | Option | Default | Accepted values | Purpose & error behaviour |
 |---|---|---|---|
-| `--src DIR` | `.` | Directory path relative to CWD | Restricts mutated files to `DIR`. Note: if `DIR` has no matching `.py` files (or does not exist), scope is empty and MutaSnap prints `No changed lines to mutate.` and exits `0`. |
+| `--src DIR` | `.` | Directory path relative to CWD | Restricts mutated files to `DIR`. Nonexistent `DIR` prints an error to `stderr` and exits `2`. |
 | `--tests DIR` | `tests` | Directory path relative to CWD | Directory passed to `unittest` test discovery. Missing directory or zero discovered tests exits `2`. |
 | `--base REF` | `HEAD` | Any valid Git ref (`HEAD`, `main`, commit SHA) | Ref passed to `git diff -U0 <base>`. Missing `git`, non-Git directory (without `--all`), or invalid ref exits `2`. |
 | `--all` | `False` | Flag (`store_true`) | Mutates all non-test `.py` files under `--src` instead of only `git diff` lines. |
@@ -132,7 +134,7 @@ MutaSnap applies a focused set of AST-level operators (see [MUTATION_OPERATORS.m
 
 Docstrings, string constants, type annotations, `if __name__ == "__main__":` blocks, and test files are never mutated. Other operators (such as `//`, `%`, `**`, `in`, `is`, or string edits) are not mutated.
 
-## 8. Real demonstration
+## 8. Worked example
 
 The demo project in [`tests/demo/`](tests/demo/pricing.py) contains `pricing.py` (`total_price` and an untested `loyalty_bonus` function) alongside `test_weak.py` and `test_strong.py`.
 
@@ -229,6 +231,17 @@ Note: some survivors may be equivalent mutants.
 
 In the strong suite, the only covered survivor is `pricing.py:5  discount > 0  ->  discount >= 0`, which is an equivalent mutant (`total - 0 == total`), and `loyalty_bonus` remains uncovered because no test calls it.
 
+### Dogfooding: MutaSnap on itself
+
+Running MutaSnap on its own `mutasnap/` package (`python3 -m mutasnap --all --src mutasnap --jobs 4`, 1m15s):
+
+```text
+MutaSnap: 6 files, 382 changed lines, 291 mutants, 4 workers
+Score: 75% (218 killed, 30 survived, 43 uncovered)
+```
+
+The 43 uncovered mutants are primarily in `runner.py` worker-thread / subprocess execution paths that run outside main-thread `sys.settrace` attribution, and the 30 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
+
 ## 9. Architecture overview
 
 ```mermaid
@@ -249,9 +262,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for a stage-by-stage breakdown.
 - **`unittest` only**: test discovery and execution use Python's `unittest` runner (`pytest` is not supported).
 - **Equivalent mutants**: MutaSnap cannot automatically distinguish equivalent mutants from real test gaps.
 - **Line-level AST mutations**: mutations are small syntactic edits and do not model multi-line or architectural bugs.
-- **Untracked files & Git diff config**: `git diff` ignores untracked files; run `git add -N <file>` to include new files in differential mode. `parse_diff` also expects standard `+++ b/...` headers (settings like `diff.noprefix`, `diff.mnemonicPrefix`, or `color.diff=always` are not handled).
+- **Untracked files**: `git diff` ignores untracked files; run `git add -N <file>` to include new files in differential mode.
 - **Shared-state risks with parallel workers**: `--jobs N` gives each worker its own copy of the project directory, but tests that touch external databases, ports, or fixed `/tmp` paths can still interfere across workers.
-- **`sys.settrace` and threads / subprocesses / nested tracers**: `sys.settrace` only traces the main thread of the current Python process during baseline coverage collection. Code executed only in spawned threads, in child `subprocess` calls, or after a test calls `sys.settrace(None)` will not be attributed to tests and may be reported as `uncovered`.
+- **`sys.settrace` and threads / subprocesses**: `sys.settrace` only traces the main thread of the current Python process during baseline coverage collection. Code executed only in spawned threads or in child `subprocess` calls will not be attributed to tests and may be reported as `uncovered`.
+- **Generation scaling & report cap**: `make_mutant` re-parses and deep-copies the file's AST lazily per executed site, so `--max-mutants` skips generating unused mutants; however, mutating all sites in a very large file still scales quadratically with file size. The report lists at most 20 detail lines (survivors first, then uncovered).
 - **Local execution (not a sandbox)**: target code and tests execute locally with your user permissions.
 - **Environmental and external-state dependencies**: tests that depend on environment variables, network access, or paths outside the repository behave identically inside temporary copies.
 - **Timeout interpretation**: a mutant exceeding `max(5.0, 3.0 * baseline_duration)` seconds is classified as `killed` (assuming an infinite loop or hang); very slow or noisy machines could cause false kills.

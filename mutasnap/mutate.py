@@ -1,6 +1,9 @@
 """AST mutation engine for MutaSnap."""
 import ast
+from collections import namedtuple
 import copy
+
+Site = namedtuple("Site", "idx kind arg lineno orig")
 
 OP_SWAP = {
     ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
@@ -10,18 +13,12 @@ OP_SWAP = {
 }
 
 
-def _is_main_guard(n):
-    return isinstance(n, ast.If) and ast.unparse(n.test) in (
-        "__name__ == '__main__'", "'__main__' == __name__"
-    )
-
-
 def _skip_ids(tree):
     # Collect node identities for subtrees that must never be mutated: __main__ guards,
     # docstrings, and type annotations (string constants have no mutation operator).
     skip, docs = set(), (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
     for n in ast.walk(tree):
-        if _is_main_guard(n):
+        if isinstance(n, ast.If) and ast.unparse(n.test) in ("__name__ == '__main__'", "'__main__' == __name__"):
             skip.update(id(x) for x in ast.walk(n))
         if isinstance(n, docs) and ast.get_docstring(n, clean=False) is not None:
             skip.update(id(x) for x in ast.walk(n.body[0]))
@@ -72,7 +69,7 @@ def _site_specs(n):
 
 
 def find_sites(src, allowed_lines):
-    """Return list of (idx, kind, arg, lineno, orig_seg) for mutable AST sites."""
+    """Return list of Site(idx, kind, arg, lineno, orig) for mutable AST sites."""
     tree = ast.parse(src)
     skip, sites = _skip_ids(tree), []
     for idx, node in enumerate(ast.walk(tree)):
@@ -81,28 +78,27 @@ def find_sites(src, allowed_lines):
             for kind, arg in _site_specs(node):
                 # Record original line number and source text before ast.unparse reformats the file.
                 seg = ast.get_source_segment(src, node.test if kind == "neg_test" else node)
-                sites.append((idx, kind, arg, ln, " ".join((seg or "").split())))
+                sites.append(Site(idx, kind, arg, ln, " ".join((seg or "").split())))
     return sites
 
 
 def make_mutant(src, site):
     """Apply site to a fresh AST copy and return (mutated_src, mut_seg) or None."""
-    idx, kind, arg, _, _ = site
     # Mutate a fresh deep copy per site so earlier mutations never leak into later mutants.
     tree = copy.deepcopy(ast.parse(src))
-    node = list(ast.walk(tree))[idx]
-    if kind == "cmp":
-        node.ops[arg] = OP_SWAP[type(node.ops[arg])]()
-    elif kind == "op":
+    node = list(ast.walk(tree))[site.idx]
+    if site.kind == "cmp":
+        node.ops[site.arg] = OP_SWAP[type(node.ops[site.arg])]()
+    elif site.kind == "op":
         node.op = OP_SWAP[type(node.op)]()
-    elif kind == "del_not":
+    elif site.kind == "del_not":
         node = _replace_node(tree, node, node.operand)
-    elif kind == "neg_test":
+    elif site.kind == "neg_test":
         node.test = ast.UnaryOp(op=ast.Not(), operand=node.test)
         node = node.test
-    elif kind in ("bool", "int"):
-        node.value = (not node.value) if kind == "bool" else (1 - node.value)
-    elif kind == "ret_none":
+    elif site.kind in ("bool", "int"):
+        node.value = (not node.value) if site.kind == "bool" else (1 - node.value)
+    elif site.kind == "ret_none":
         node.value = ast.Constant(value=None)
     else:
         node = _replace_node(tree, node, ast.Pass())

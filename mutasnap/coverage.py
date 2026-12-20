@@ -12,7 +12,7 @@ def build_coverage(root, tests_dir="tests"):
     if not os.path.isdir(tdir):
         raise RuntimeError(f"Tests directory not found: {tests_dir}")
     has_pkg = os.path.isfile(os.path.join(tdir, "__init__.py"))
-    old_path, old_mods = list(sys.path), set(sys.modules)
+    old_path, old_mods, old_trace = list(sys.path), set(sys.modules), sys.gettrace()
     # Add tests_dir to sys.path when it lacks __init__.py so discover() can import test modules.
     sys.path[:0] = [root] if has_pkg else [root, tdir]
     line_map, import_time, cur = {}, set(), [None]
@@ -46,7 +46,8 @@ def build_coverage(root, tests_dir="tests"):
         res = CovResult()
         suite.run(res)
     finally:
-        sys.settrace(None)
+        # Restore any outer tracer (e.g. when MutaSnap is run on itself) rather than clearing it.
+        sys.settrace(old_trace)
         sys.path[:] = old_path
         # Evict modules imported during discovery so repeated in-process runs do not see stale modules.
         for m in set(sys.modules) - old_mods:

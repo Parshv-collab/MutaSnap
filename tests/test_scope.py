@@ -74,6 +74,23 @@ class TestScope(unittest.TestCase):
                 f.write("x = 2\n")
             self.assertEqual(changed_lines(sub, "HEAD", "."), {"app.py": {1}})
 
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_git_config_noprefix_and_color_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "diff.noprefix", "true"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "diff.mnemonicPrefix", "true"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "color.diff", "always"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write("x = 2\n")
+            self.assertEqual(changed_lines(tmp, "HEAD", "."), {"app.py": {1}})
+
     def test_not_a_git_repo_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(RuntimeError):

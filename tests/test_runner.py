@@ -20,7 +20,7 @@ class TestRunner(unittest.TestCase):
     def test_timeout_kills_hanging_mutant_and_preserves_original_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "tests"))
-            orig = "def loop(x):\n    while x < 0:\n        break\n    return 1\n"
+            orig = "def loop(x):\n    while x < 0:\n        x += 1\n    return 1\n"
             with open(os.path.join(tmp, "app.py"), "w") as f:
                 f.write(orig)
             with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
@@ -31,16 +31,20 @@ class TestRunner(unittest.TestCase):
                     "        self.assertEqual(app.loop(1), 1)\n"
                 )
             before = self._hash_tree(tmp)
-            mut_hang = "def loop(x):\n    while not (x < 0):\n        pass\n    return 1\n"
-            mutants = [
-                ("app.py", 2, "x < 0", "not (x < 0)", mut_hang, ["test_app.T.test_loop"]),
-                ("app.py", 4, "return 1", "return None", "def loop(x):\n    return None\n", []),
-                ("app.py", 1, "CONST = 1", "CONST = 0", "def loop(x):\n    return 0\n", "ALL"),
+            from mutasnap.mutate import find_sites
+            sites = find_sites(orig, None)
+            hang_site = [s for s in sites if s.kind == "neg_test"][0]
+            ret_site = [s for s in sites if s.kind == "ret_none"][0]
+            int_site = [s for s in sites if s.kind == "int"][0]
+            items = [
+                ("app.py", hang_site, ["test_app.T.test_loop"]),
+                ("app.py", ret_site, []),
+                ("app.py", int_site, "ALL"),
             ]
-            statuses = run_mutants(tmp, "tests", mutants, {"app.py": orig}, timeout=0.5)
+            res = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5)
             after = self._hash_tree(tmp)
             self.assertEqual(before, after)
-            self.assertEqual(statuses, ["killed", "uncovered", "killed"])
+            self.assertEqual([st for st, _ in res], ["killed", "uncovered", "killed"])
 
     def test_serial_and_parallel_identical_statuses(self):
         demo = os.path.join(os.path.dirname(__file__), "demo")
@@ -51,16 +55,14 @@ class TestRunner(unittest.TestCase):
             with open(os.path.join(tmp, "pricing.py")) as fh:
                 orig = fh.read()
             from mutasnap.coverage import build_coverage
-            from mutasnap.mutate import find_sites, make_mutant
+            from mutasnap.mutate import find_sites
             lmap, imp, dur = build_coverage(tmp, "tests")
-            mutants = []
-            for s in find_sites(orig, None):
-                res = make_mutant(orig, s)
-                if res:
-                    tests = lmap.get(("pricing.py", s[3])) or ("ALL" if ("pricing.py", s[3]) in imp else [])
-                    mutants.append(("pricing.py", s[3], s[4], res[1], res[0], tests))
-            s1 = run_mutants(tmp, "tests", mutants, {"pricing.py": orig}, max(5.0, 3 * dur), jobs=1)
-            s4 = run_mutants(tmp, "tests", mutants, {"pricing.py": orig}, max(5.0, 3 * dur), jobs=4)
+            items = [
+                ("pricing.py", s, lmap.get(("pricing.py", s.lineno)) or ("ALL" if ("pricing.py", s.lineno) in imp else []))
+                for s in find_sites(orig, None)
+            ]
+            s1 = run_mutants(tmp, "tests", items, {"pricing.py": orig}, max(5.0, 3 * dur), jobs=1)
+            s4 = run_mutants(tmp, "tests", items, {"pricing.py": orig}, max(5.0, 3 * dur), jobs=4)
             self.assertEqual(s1, s4)
 
 

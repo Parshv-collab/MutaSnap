@@ -20,13 +20,14 @@ class TestMutate(unittest.TestCase):
         )
         sites = find_sites(src, None)
         self.assertGreater(len(sites), 10)
-        mutated_texts = []
+        mutated_texts, segs = [], []
         for s in sites:
             res = make_mutant(src, s)
             self.assertIsNotNone(res)
-            mut_src, _ = res
+            mut_src, mut_seg = res
             ast.parse(mut_src)
             mutated_texts.append(mut_src)
+            segs.append(mut_seg)
         # Check specific mutations appeared
         joined = "\n---\n".join(mutated_texts)
         self.assertIn("<=", joined)
@@ -35,6 +36,12 @@ class TestMutate(unittest.TestCase):
         self.assertIn("return False", joined)
         self.assertIn("return None", joined)
         self.assertIn("pass", joined)
+        self.assertIn("while not (", joined)
+        self.assertTrue(any("not (a == 0)" not in t and "a == 0" in t for t in mutated_texts))
+        self.assertIn("a == 0", segs)
+        self.assertIn("not (a >= b or a != 1)", segs)
+        self.assertIn("a == 1", joined)
+        self.assertIn("a != 0", joined)
 
     def test_never_mutate_docstrings_strings_annotations_main(self):
         src = (

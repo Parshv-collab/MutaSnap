@@ -4,7 +4,7 @@ import os
 import sys
 
 from mutasnap.coverage import build_coverage
-from mutasnap.mutate import find_sites, make_mutant
+from mutasnap.mutate import find_sites
 from mutasnap.runner import run_mutants
 from mutasnap.scope import all_source_lines, changed_lines
 
@@ -51,34 +51,31 @@ def _format_report(n_files, n_lines, mutants, statuses, jobs, truncated):
 def main(argv=None):
     """Run MutaSnap CLI and return exit code (0 OK, 1 below min-score, 2 error)."""
     args = _parse_args(argv)
-    if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1):
-        print("Error: --jobs and --max-mutants must be >= 1.", file=sys.stderr)
+    if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1) or not os.path.isdir(args.src):
+        print("Error: --jobs/--max-mutants must be >= 1 and --src must exist.", file=sys.stderr)
         return 2
     root = os.getcwd()
-    originals, mutants = {}, []
+    originals, raw_sites = {}, []
     try:
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
-        if not scope:
-            print("No changed lines to mutate.")
-            return 0
-        line_map, imp, dur = build_coverage(root, args.tests)
         for rel, allowed in sorted(scope.items()):
             with open(os.path.join(root, rel), "r", encoding="utf-8") as fh:
                 originals[rel] = fh.read()
-            for site in find_sites(originals[rel], allowed):
-                if res := make_mutant(originals[rel], site):
-                    # Prefer per-test coverage; fall back to full suite only when the line ran solely at import time.
-                    tests = line_map.get((rel, site[3])) or ("ALL" if (rel, site[3]) in imp else [])
-                    mutants.append((rel, site[3], site[4], res[1], res[0], tests))
+            raw_sites.extend((rel, s) for s in find_sites(originals[rel], allowed))
+        if not raw_sites:
+            print("No changed lines to mutate.")
+            return 0
+        line_map, imp, dur = build_coverage(root, args.tests)
     except (RuntimeError, OSError, SyntaxError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    if not mutants:
-        print("No changed lines to mutate.")
-        return 0
-    trunc = args.max_mutants is not None and len(mutants) > args.max_mutants
-    mutants = mutants[: args.max_mutants] if trunc else mutants
-    statuses = run_mutants(root, args.tests, mutants, originals, max(5.0, 3.0 * dur), args.jobs)
+    trunc = args.max_mutants is not None and len(raw_sites) > args.max_mutants
+    raw_sites = raw_sites[: args.max_mutants] if trunc else raw_sites
+    # Prefer per-test coverage; fall back to full suite only when the line ran solely at import time.
+    items = [(r, s, line_map.get((r, s.lineno)) or ("ALL" if (r, s.lineno) in imp else [])) for r, s in raw_sites]
+    results = run_mutants(root, args.tests, items, originals, max(5.0, 3.0 * dur), args.jobs)
+    kept = [(r, s.lineno, s.orig, seg, "", t, st) for (r, s, t), (st, seg) in zip(items, results) if st]
+    mutants, statuses = [k[:6] for k in kept], [k[6] for k in kept]
     n_lines = sum(len(originals[r].splitlines()) if v is None else len(v) for r, v in scope.items())
     text, score = _format_report(len(scope), n_lines, mutants, statuses, args.jobs, trunc)
     print(text)

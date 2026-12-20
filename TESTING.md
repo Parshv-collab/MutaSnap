@@ -8,11 +8,11 @@
 
 ## 2. Python versions actually run
 
-- **Python 3.14.4**: `python3 -m unittest discover -s tests -v` — **19 tests**, `OK`
-- **Python 3.11.17**: `python3.11 -m unittest discover -s tests -v` — **19 tests**, `OK`
+- **Python 3.14.4**: `python3 -m unittest discover -s tests -v` — **24 tests**, `OK`
+- **Python 3.11.17**: `python3.11 -m unittest discover -s tests -v` — **24 tests**, `OK`
 - **Python 3.9 limitation**: Python 3.9 was **not** installed in the local test environment, so runtime execution on Python 3.9 has not been verified locally (though the codebase avoids Python 3.10+ syntax such as `match` and `X | Y` type unions, and `.github/workflows/ci.yml` includes `"3.9"` in its matrix).
 
-## 3. Test organisation (19 tests total)
+## 3. Test organisation (24 tests total)
 
 | Test module | Category | What it verifies |
 |---|---|---|
@@ -20,6 +20,7 @@
 | `tests/test_mutate.py` | Operator & AST unit tests | All 9 operator categories produce valid syntax; docstrings, string literals, annotations, and `if __name__ == "__main__":` are never mutated; `bool` constants are not treated as `int`; original line numbers are preserved across comments and blank lines. |
 | `tests/test_coverage.py` | Coverage unit/integration | Per-test `sys.settrace` attribution vs `import_time` separation; failing baseline raising `RuntimeError`; missing `tests` directory raising `RuntimeError`. |
 | `tests/test_runner.py` | Runner, safety & parallel tests | SHA-256 hash check proving original tree is byte-identical after execution; hanging mutant (`while not (x < 0):`) killed by timeout; import-time (`"ALL"`) and uncovered (`[]`) handling; serial (`jobs=1`) vs parallel (`jobs=4`) status parity on the demo project. |
+| `tests/test_inprocess.py` | In-process CLI & coverage unit tests | `_parse_args` defaults/flags; `_format_report` 20-line cap (19/20/21 items), truncation, and equivalent-mutant notes; `main()` validation (`--src`, `--jobs`, `--max-mutants`, `--min-score`); `build_coverage` restoration of `sys.gettrace()`, `sys.path`, and `sys.modules`. |
 | `tests/test_cli.py` | End-to-end CLI integration | Demo weak vs strong suites; `--min-score` exit `1` and `0`; `--max-mutants` truncation note; package-style `tests/` with relative imports on `ALL` path; exit `2` without tracebacks on non-Git dir, failing baseline, `SyntaxError`, and `UnicodeDecodeError`; clean Git repo exiting `0` with `No changed lines to mutate.`. |
 
 ## 4. Demo reproduction commands
@@ -69,4 +70,4 @@ Measured timings on Python 3.14.4 (`--all --jobs 2`):
 python3 sprint_count.py
 ```
 
-Current count: **298 / 300** counted lines (0 lines over 120 characters).
+Current count: **299 / 300** counted lines (0 lines over 120 characters).

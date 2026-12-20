@@ -32,9 +32,11 @@ def parse_diff(diff_text):
 def changed_lines(root, base="HEAD", src="."):
     """Return {rel_path: set_of_linenos} for changed non-test .py files."""
     try:
-        # -U0 omits unchanged context lines so hunk headers give exact modified line ranges.
-        # --relative keeps paths relative to root when invoked from a subdirectory of a git repo.
-        res = subprocess.run(["git", "-C", root, "diff", "-U0", "--relative", base], capture_output=True, text=True)
+        # -U0 gives exact changed line ranges; --relative keeps paths relative to root from subdirs;
+        # -c flags override user git config (noprefix, mnemonicPrefix, color.diff) that would break parse_diff.
+        cmd = ["git", "-C", root, "-c", "color.diff=never", "-c", "diff.noprefix=false",
+               "-c", "diff.mnemonicPrefix=false", "diff", "-U0", "--relative", base]
+        res = subprocess.run(cmd, capture_output=True, text=True)
     except FileNotFoundError:
         raise RuntimeError("git is not installed or not on PATH.")
     if res.returncode != 0:
