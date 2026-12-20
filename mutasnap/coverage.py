@@ -18,7 +18,7 @@ def build_coverage(root, tests_dir="tests", src="."):
     # include tests_dir when it lacks __init__.py so discover() can import test modules.
     extra = [os.path.join(root, src)] if os.path.normpath(src) != "." else []
     sys.path[:0] = ([root] + extra) if has_pkg else ([root] + extra + [tdir])
-    line_map, import_time, cur = {}, set(), [None]
+    line_map, imp, cur = {}, set(), [None]
 
     def trace(frame, event, arg):
         fn = frame.f_code.co_filename
@@ -27,13 +27,15 @@ def build_coverage(root, tests_dir="tests", src="."):
             return None
         if event == "line":
             key = (os.path.normpath(os.path.relpath(afn, root)), frame.f_lineno)
-            # Attribute lines outside startTest/stopTest to import_time rather than any single test.
-            (line_map.setdefault(key, set()) if cur[0] else import_time).add(cur[0] or key)
+            # Only attribute function/method code (CO_OPTIMIZED, bit 1) to individual tests;
+            # module/class bodies go to imp so lazy imports trigger full-suite runs.
+            (line_map.setdefault(key, set()) if (t := frame.f_code.co_flags & 1 and cur[0]) else imp).add(t or key)
         return trace
 
     class CovResult(unittest.TestResult):
         def startTest(self, test):
-            cur[0] = test.id()
+            # Unaddressable IDs (e.g. factory <locals>) cannot be passed to unittest CLI; fall back to imp.
+            cur[0] = None if "<" in test.id() else test.id()
 
         def stopTest(self, test):
             cur[0] = None
@@ -48,8 +50,8 @@ def build_coverage(root, tests_dir="tests", src="."):
         res = CovResult()
         suite.run(res)
     finally:
-        # Restore outer tracer and clear thread hook so nested runs do not blind later tests.
-        threading.settrace(None)
+        # Restore outer tracer on both sys and threading so nested runs do not blind outer tracers.
+        threading.settrace(old_trace)
         sys.settrace(old_trace)
         sys.path[:] = old_path
         # Evict modules imported during discovery so repeated in-process runs do not see stale modules.
@@ -57,4 +59,4 @@ def build_coverage(root, tests_dir="tests", src="."):
             sys.modules.pop(m, None)
     if not res.wasSuccessful():
         raise RuntimeError("Baseline test suite failed.")
-    return {k: sorted(v) for k, v in line_map.items()}, import_time, time.monotonic() - t0
+    return {k: sorted(v) for k, v in line_map.items()}, imp, time.monotonic() - t0

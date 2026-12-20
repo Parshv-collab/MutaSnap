@@ -51,24 +51,24 @@ def _format_report(n_files, kept, jobs, truncated, dropped=0):
 def main(argv=None):
     """Run MutaSnap CLI and return exit code (0 OK, 1 below min-score, 2 error)."""
     args = _parse_args(argv)
-    if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1) or not os.path.isdir(args.src):
-        print("Error: --jobs/--max-mutants must be >= 1 and --src must exist.", file=sys.stderr)
-        return 2
     root, originals, raw_sites = os.getcwd(), {}, []
-    args.src = os.path.relpath(args.src, root)
     try:
+        if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1) or not os.path.isdir(args.src):
+            raise ValueError("--jobs/--max-mutants must be >= 1 and --src must exist.")
+        args.src, args.tests = os.path.relpath(args.src, root), os.path.relpath(args.tests, root)
+        if any(p == ".." or p.startswith(".." + os.sep) for p in (args.src, args.tests)):
+            raise ValueError("--src and --tests must stay inside the project root.")
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
         for rel, allowed in sorted(scope.items()):
-            with open(os.path.join(root, rel), "r", encoding="utf-8") as fh:
+            with open(os.path.join(root, rel), "r", encoding="utf-8-sig") as fh:
                 originals[rel] = fh.read()
             raw_sites.extend((rel, s) for s in find_sites(originals[rel], allowed))
         if not raw_sites:
-            print("No changed lines to mutate.")
+            print("No changed lines to mutate. (New files only count after `git add -N <file>`.)")
             return 0
         line_map, imp, dur = build_coverage(root, args.tests, args.src)
         if (trunc := args.max_mutants is not None and len(raw_sites) > args.max_mutants):
-            step = len(raw_sites) / args.max_mutants
-            raw_sites = [raw_sites[int(i * step)] for i in range(args.max_mutants)]
+            raw_sites = [raw_sites[int(i * len(raw_sites) / args.max_mutants)] for i in range(args.max_mutants)]
         # Lines executed at import time must run the full suite because module import precedes every test.
         items = [(r, s, "ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])) for r, s in raw_sites]
         results = run_mutants(root, args.tests, items, originals, max(5.0, 3.0 * dur), args.jobs, args.src)

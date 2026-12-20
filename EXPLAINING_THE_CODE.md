@@ -6,14 +6,15 @@ This guide explains every non-obvious engineering decision in `mutasnap/` so any
 - **`if fn.startswith("<") or not (afn := os.path.abspath(fn)).startswith(root + os.sep): return None`**
   - `fn.startswith("<")` ignores synthetic code objects (`<string>` from `eval`/`exec`) whose `abspath` would otherwise resolve inside `root`.
   - Returning `None` from a `sys.settrace` `"call"` handler tells CPython not to send `"line"` events for that frame, skipping stdlib and third-party overhead.
-- **`(line_map.setdefault(key, set()) if cur[0] else import_time).add(cur[0] or key)`**
-  - When a `unittest` case is running (`cur[0]` is its test ID), the line is added to `line_map[key]`.
-  - When `cur[0]` is `None` (module import time), the line is added to `import_time` instead.
+- **`(line_map.setdefault(key, set()) if (t := frame.f_code.co_flags & 1 and cur[0]) else imp).add(t or key)`**
+  - `co_flags & 1` (`CO_OPTIMIZED`) is set only for function/method code objects, not module-level or class-body code. This guarantees lazy imports inside a test still record module-level lines in `imp` (`"ALL"`) rather than attributing them only to the first importing test.
+- **`cur[0] = None if "<" in test.id() else test.id()`**
+  - Dynamically created test classes (e.g. `make.<locals>.T.test_x`) have `<locals>` in `test.id()` and cannot be addressed on the `unittest` CLI. Sending their lines to `imp` triggers a safe `"ALL"` run instead of a false crash-kill.
 - **`CovResult` omitting `super().startTest()` / `stopTest()`**
   - `TestResult.startTest` only increments `self.testsRun`, and `stopTest` is a no-op; omitting them saves 2 counted lines because `build_coverage` only checks `suite.countTestCases()` and `res.wasSuccessful()`.
 - **`sys.settrace(trace)` + `threading.settrace(trace)` and `finally:` restoration**
   - Traces both the main thread and any `threading.Thread` spawned during tests.
-  - `finally:` clears `threading.settrace(None)` and restores `sys.settrace(old_trace)` so nested runs (like MutaSnap testing itself) do not blind an outer tracer.
+  - `finally:` restores `threading.settrace(old_trace)` and `sys.settrace(old_trace)` so nested runs (like MutaSnap testing itself) do not blind an outer tracer.
 
 ## 2. `mutasnap/mutate.py`
 - **`Site = namedtuple("Site", "idx kind arg lineno orig")`**
@@ -26,8 +27,8 @@ This guide explains every non-obvious engineering decision in `mutasnap/` so any
   - Calls `ast.parse(src)` freshly per site so mutations never leak across mutants, applies `site.kind`, unparses with `ast.unparse`, and validates with `compile(..., "exec")`.
 
 ## 3. `mutasnap/__main__.py`
-- **`args.src = os.path.relpath(args.src, root)`**
-  - Normalizes absolute `--src` paths (e.g. `/repo/src`) to relative paths (`src`) so `runner.py` resolves `PYTHONPATH` inside `work_dir` rather than pointing back to the unmutated original tree.
+- **`args.src, args.tests = os.path.relpath(args.src, root), os.path.relpath(args.tests, root)`**
+  - Normalizes absolute `--src` and `--tests` paths to relative paths and rejects `..` traversal outside `root` with exit `2`, so `runner.py` always resolves inside `work_dir` and never touches files outside the temporary copy.
 - **Stride sampling (`--max-mutants`)**: `step = len(raw_sites) / args.max_mutants` picks evenly spaced indices across all scoped files instead of slicing only the first file.
 - **`"ALL"` sentinel**: `"ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])` marks lines that ran at import time so they trigger a full-suite run (since module import precedes every test).
 - **`Result` namedtuple & single rounding (`round(..., 1)`)**: `Result(r, s.lineno, s.orig, seg, t, st)` avoids positional tuple indexing, and `score` is rounded once in `_format_report` so the displayed score and `--min-score` gate always agree.

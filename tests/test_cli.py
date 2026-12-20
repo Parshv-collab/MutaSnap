@@ -180,6 +180,74 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(res2.returncode, 0, res2.stderr)
             self.assertIn("Uncovered (no test runs this line):", res2.stdout)
 
+    def test_traversal_abs_tests_factory_lazy_import_and_bom(self):
+        with tempfile.TemporaryDirectory() as outer:
+            sub = os.path.join(outer, "proj")
+            ext = os.path.join(outer, "outside")
+            os.makedirs(sub)
+            os.makedirs(ext)
+            os.makedirs(os.path.join(sub, "tests"))
+
+            # --src ../outside and --tests ../outside must exit 2
+            r_src = self._run_cli(sub, "--all", "--src", "../outside")
+            self.assertEqual(r_src.returncode, 2)
+            self.assertIn("inside the project root", r_src.stderr)
+            r_tst = self._run_cli(sub, "--all", "--tests", "../outside")
+            self.assertEqual(r_tst.returncode, 2)
+            self.assertIn("inside the project root", r_tst.stderr)
+
+            # Absolute --tests with sys.path.insert(0, ".../..") must mutate worker copy, not original
+            with open(os.path.join(sub, "app.py"), "w") as f:
+                f.write("def inc(x):\n    return x + 1\n")
+            with open(os.path.join(sub, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import os, sys, unittest\n"
+                    "sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))\n"
+                    "import app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_inc(self): self.assertEqual(app.inc(1), 2)\n"
+                )
+            r_abs_t = self._run_cli(sub, "--all", "--tests", os.path.join(sub, "tests"))
+            self.assertEqual(r_abs_t.returncode, 0, r_abs_t.stderr)
+            self.assertIn("100.0%", r_abs_t.stdout)
+
+            # Factory-built test class (<locals>) must not falsely crash-kill; score must be 0.0%
+            with open(os.path.join(sub, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "def make():\n"
+                    "    class T(unittest.TestCase):\n"
+                    "        def test_x(self): app.inc(1)\n"
+                    "    return T\n"
+                    "T = make()\n"
+                )
+            r_fac = self._run_cli(sub, "--all")
+            self.assertEqual(r_fac.returncode, 0, r_fac.stderr)
+            self.assertIn("0.0%", r_fac.stdout)
+
+            # Lazy module import inside test_a (no assert) must still run test_b (with assert) via imp
+            with open(os.path.join(sub, "app.py"), "w") as f:
+                f.write("LIMIT = 1\n")
+            with open(os.path.join(sub, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_a(self): import app\n"
+                    "    def test_b(self):\n"
+                    "        import app\n"
+                    "        self.assertEqual(app.LIMIT, 1)\n"
+                )
+            r_lazy = self._run_cli(sub, "--all")
+            self.assertEqual(r_lazy.returncode, 0, r_lazy.stderr)
+            self.assertIn("100.0%", r_lazy.stdout)
+
+            # UTF-8 BOM file must parse and mutate cleanly
+            with open(os.path.join(sub, "app.py"), "wb") as f:
+                f.write(b"\xef\xbb\xbfLIMIT = 1\n")
+            r_bom = self._run_cli(sub, "--all")
+            self.assertEqual(r_bom.returncode, 0, r_bom.stderr)
+            self.assertIn("100.0%", r_bom.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

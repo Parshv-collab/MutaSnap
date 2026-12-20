@@ -154,10 +154,13 @@ class TestInProcess(unittest.TestCase):
             try:
                 _, _, dur = build_coverage(tmp, "tests")
                 self.assertIs(sys.gettrace(), dummy)
+                if hasattr(__import__("threading"), "gettrace"):
+                    self.assertIs(__import__("threading").gettrace(), dummy)
                 self.assertEqual(sys.path, old_path)
                 self.assertNotIn("cov_mod_xyz", sys.modules)
                 self.assertLess(dur, 60.0)
             finally:
+                __import__("threading").settrace(None)
                 sys.settrace(old_trace)
 
 

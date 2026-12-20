@@ -171,15 +171,15 @@ Uncovered (no test runs this line):
 
 ### Dogfooding: MutaSnap on itself
 
-Running MutaSnap on `mutasnap/` (`python3 -m mutasnap --all --src mutasnap --jobs 4`, 1m15s):
+Running MutaSnap on `mutasnap/` (`python3 -m mutasnap --all --src mutasnap --jobs 4`):
 
 ```text
-MutaSnap: 6 files, 413 mutants, 4 workers
-Score: 78.0% (38.7% assertion-only)
-Breakdown: 160 assert, 162 crash, 55 survived, 36 uncovered
+MutaSnap: 6 files, 418 mutants, 4 workers
+Score: 80.4% (39.7% assertion-only)
+Breakdown: 166 assert, 170 crash, 59 survived, 23 uncovered
 ```
 
-The 36 uncovered mutants are mainly in `runner.py` worker subprocess paths that execute in child Python processes outside `sys.settrace`/`threading.settrace`, and the 55 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
+The 23 uncovered mutants are in unexecuted branches (such as `if __name__ == "__main__":` / CLI entrypoint glue and rare timeout/error branches), and the 59 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
 
 ### External real-world run: `bottlepy/bottle` (373 tests)
 
@@ -204,7 +204,7 @@ Survived (covered, but no test noticed; some may be equivalent):
 | `pricing.py` + `test_weak.py` (+1 assert) | `--all --jobs 2` | 0.76s | 21 | `42.9%` (`33.3%`) |
 | `pricing.py` + `test_strong.py` | `--all --jobs 2` | 0.73s | 21 | `61.9%` (`57.1%`) |
 | `bottlepy/bottle` (line 1822 edit, 373 tests) | `git diff` (`--jobs 2`) | 4.78s | 4 | `50.0%` (`25.0%`) |
-| `mutasnap/` (6 files, 413 mutants) | `--all --jobs 4` | 1m15s | 413 | `78.0%` (`38.7%`) |
+| `mutasnap/` (6 files, 418 mutants) | `--all --jobs 4` | ~1m50s | 418 | `80.4%` (`39.7%`) |
 
 ### Verify in 15 seconds
 
@@ -252,7 +252,7 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for diagnostics and remedies.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — internal pipeline stages, inputs/outputs, and design decisions
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference, examples, and exclusions
 - [COVERAGE_AND_SCORING.md](COVERAGE_AND_SCORING.md) — `sys.settrace` attribution, import-time handling, and score math
-- [TESTING.md](TESTING.md) — verified Python versions, 28-test inventory, and demo reproduction
+- [TESTING.md](TESTING.md) — verified Python versions, 32-test inventory, and demo reproduction
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common failures and remedies
 - [GLOSSARY.md](GLOSSARY.md) — plain-language definitions
 - [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line walkthrough of key implementation decisions
