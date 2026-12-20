@@ -123,6 +123,14 @@ class TestScope(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 changed_lines(tmp, "HEAD", ".")
 
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_base_flag_injection_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            with self.assertRaises(RuntimeError):
+                changed_lines(tmp, "--output=" + os.path.join(tmp, "pwned"), ".")
+            self.assertFalse(os.path.exists(os.path.join(tmp, "pwned")))
+
 
 if __name__ == "__main__":
     unittest.main()

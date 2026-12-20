@@ -6,7 +6,7 @@
 
 MutaSnap is a standalone **differential mutation testing** tool for Python `unittest` projects, built with a Python standard-library-only runtime.
 
-When you edit a Python file and your test suite passes, tests may still execute your modified lines without asserting anything sensitive to their behaviour. MutaSnap reads `git diff` to locate only your changed lines, plants one small synthetic bug (a **mutant**) at a time on those lines, runs only the `unittest` cases that cover each line (falling back to the full suite for import-time lines, shown as `[tests run: all]`), and reports every change that slipped through.
+When you edit a Python file and your test suite passes, tests may still execute your modified lines without asserting anything sensitive to their behaviour. MutaSnap reads `git diff` to locate only your changed lines, plants one small synthetic bug (a **mutant**) at a time on those lines, runs only the `unittest` cases that cover each line (falling back to the full suite for import-time lines, shown as `[tests: all]`), and reports every change that slipped through.
 
 **Comparison with existing tools**: Diff-scoped mutation testing is an established idea (Google published on diff-based mutation testing, and tools such as Stryker and PIT offer incremental modes). In Python, mature tools like `mutmut` and `cosmic-ray` target full-suite mutation testing and require external dependencies and configuration; MutaSnap trades broad configurability for a zero-dependency stdlib runtime, default `git diff` scoping, per-test `sys.settrace` selection, assertion-vs-crash kill attribution, and counting uncovered mutants in the score.
 
@@ -252,7 +252,7 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for diagnostics and remedies.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — internal pipeline stages, inputs/outputs, and design decisions
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference, examples, and exclusions
 - [COVERAGE_AND_SCORING.md](COVERAGE_AND_SCORING.md) — `sys.settrace` attribution, import-time handling, and score math
-- [TESTING.md](TESTING.md) — verified Python versions, 32-test inventory, and demo reproduction
+- [TESTING.md](TESTING.md) — verified Python versions, 34-test inventory, and demo reproduction
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common failures and remedies
 - [GLOSSARY.md](GLOSSARY.md) — plain-language definitions
 - [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line walkthrough of key implementation decisions

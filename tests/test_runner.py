@@ -77,6 +77,14 @@ class TestRunner(unittest.TestCase):
                 run_mutants(tmp, "missing_tests", items, {"app.py": orig}, timeout=2.0)
             self.assertIn("Control run failed", str(ctx.exception))
 
+    def test_all_uncovered_skips_control_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            orig = "x = 1\n"
+            from mutasnap.mutate import find_sites
+            items = [("app.py", find_sites(orig, None)[0], [])]
+            res = run_mutants(tmp, "nonexistent_tests", items, {"app.py": orig}, timeout=2.0)
+            self.assertEqual(res, [("uncovered", "pass")])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,8 @@ def _run_one(work_dir, tests_dir, item, orig_text, timeout, src="."):
     if not tests:
         return "uncovered", mut_seg
     target = os.path.join(work_dir, rel)
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(os.path.join(work_dir, d) for d in (".", tests_dir, src)))
+    pp = os.pathsep.join(os.path.join(work_dir, d) for d in (".", tests_dir, src))
+    env = dict(os.environ, PYTHONPATH=pp + (os.pathsep + p if (p := os.environ.get("PYTHONPATH")) else ""))
     top = "." if os.path.isfile(os.path.join(work_dir, tests_dir, "__init__.py")) else tests_dir
     # Cap huge test lists to avoid OS command-line length limits; -f stops on first failure.
     disc = ["discover", "-f", "-s", tests_dir, "-t", top]
@@ -45,14 +46,15 @@ def _run_one(work_dir, tests_dir, item, orig_text, timeout, src="."):
 
 def run_mutants(root, tests_dir, items, originals, timeout, jobs=1, src="."):
     """Execute mutant items lazily in temporary copies and return [(status, mut_seg)]."""
+    if not any(t for _, _, t in items):
+        return [("uncovered", res[1]) if (res := make_mutant(originals[r], s)) else (None, "") for r, s, _ in items]
     n = max(1, min(jobs, len(items)))
     root_abs = os.path.abspath(root)
     ignore = lambda path, names: [x for x in names if x in SKIP_DIRS or (path == root_abs and x in ROOT_SKIP)]
     with tempfile.TemporaryDirectory() as tmp:
         q = queue.Queue()
         for i in range(n):
-            w = os.path.join(tmp, f"w{i}")
-            shutil.copytree(root_abs, w, ignore=ignore)
+            w = shutil.copytree(root_abs, os.path.join(tmp, f"w{i}"), ignore=ignore)
             q.put(w)
         # Control run on unmutated copy verifies temp-copy imports and unittest discovery work before mutating.
         st, info = _run_one(w, tests_dir, (items[0][0], None, "ALL"), originals[items[0][0]], timeout, src)

@@ -12,9 +12,9 @@ This guide explains every non-obvious engineering decision in `mutasnap/` so any
   - Dynamically created test classes (e.g. `make.<locals>.T.test_x`) have `<locals>` in `test.id()` and cannot be addressed on the `unittest` CLI. Sending their lines to `imp` triggers a safe `"ALL"` run instead of a false crash-kill.
 - **`CovResult` omitting `super().startTest()` / `stopTest()`**
   - `TestResult.startTest` only increments `self.testsRun`, and `stopTest` is a no-op; omitting them saves 2 counted lines because `build_coverage` only checks `suite.countTestCases()` and `res.wasSuccessful()`.
-- **`sys.settrace(trace)` + `threading.settrace(trace)` and `finally:` restoration**
+- **`sys.settrace(trace)` + `threading.settrace(trace)` and independent `finally:` restoration**
   - Traces both the main thread and any `threading.Thread` spawned during tests.
-  - `finally:` restores `threading.settrace(old_trace)` and `sys.settrace(old_trace)` so nested runs (like MutaSnap testing itself) do not blind an outer tracer.
+  - Captures `old_trace = sys.gettrace()` and `old_thread = getattr(threading, "gettrace", lambda: threading._trace_hook)()` independently (with the `_trace_hook` fallback for Python 3.9, which lacks `threading.gettrace()`), and restores each to its own hook in `finally:`.
 
 ## 2. `mutasnap/mutate.py`
 - **`Site = namedtuple("Site", "idx kind arg lineno orig")`**
@@ -37,7 +37,7 @@ This guide explains every non-obvious engineering decision in `mutasnap/` so any
 - **`-B` flag**: `python -B -m unittest ...` disables `.pyc` bytecode caching so rapid overwrites to the same `.py` file within 1 second never execute stale `.pyc` bytecode.
 - **`-f` failfast & `len(tests) > 300` cap**: `-f` stops a mutant's run on the first failure; if more than 300 test IDs cover a line, MutaSnap falls back to `discover -f` to avoid OS command-line length limits (e.g. 32 KB on Windows).
 - **Control run with `Error`-line extraction**: Before mutating, `_run_one` runs once on the unmutated copy (`site=None`, `tests="ALL"`). On failure, it scans `stderr` in reverse for the last line containing `"Error"` (falling back to the last line) so the root cause (`FileNotFoundError`, `ModuleNotFoundError`, etc.) is surfaced immediately.
-- **`ignore` lambda & root-anchored `ROOT_SKIP`**: `ignore = lambda path, names: [x for x in names if x in SKIP_DIRS or (path == root_abs and x in ROOT_SKIP)]` skips `env`, `build`, and `dist` only at the project root so nested package directories like `pkg/build/` are preserved.
+- **Preserved `PYTHONPATH` & all-uncovered fast path**: Worker subprocesses prepend `(., tests_dir, src)` to any existing `PYTHONPATH` rather than overwriting it; if all mutants are `uncovered`, `run_mutants` skips `shutil.copytree` and the control run altogether.
 
 ## 5. `mutasnap/scope.py`
-- **`git -c ... diff -U0 --relative` with `encoding="utf-8", errors="replace"`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, and decodes stdout as UTF-8 so user Git config, subdirectories, and non-ASCII filenames (`café.py`) work consistently across Linux, macOS, and Windows.
+- **`git -c ... diff -U0 --relative <base> --` with `encoding="utf-8", errors="replace"`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, terminates options with `--` before `base` to prevent flag injection, and decodes stdout as UTF-8 across Linux, macOS, and Windows.

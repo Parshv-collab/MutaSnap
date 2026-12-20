@@ -27,13 +27,10 @@ def _format_report(n_files, kept, jobs, truncated, dropped=0):
     uncov = sorted((r for r in kept if r.status == "uncovered"), key=lambda r: (r.rel, r.lineno))
     total = len(kept)
     score = round(100.0 * (killed + crashed) / total, 1) if total else 0.0
-    apct = round(100.0 * killed / total, 1) if total else 0.0
     flags = (" (truncated)" if truncated else "") + (f" ({dropped} dropped)" if dropped else "")
-    out = [
-        f"MutaSnap: {n_files} files, {total} mutants, {jobs} workers{flags}",
-        f"Score: {score:.1f}% ({apct:.1f}% assertion-only)",
-        f"Breakdown: {killed} assert, {crashed} crash, {len(surv)} survived, {len(uncov)} uncovered",
-    ]
+    out = [f"MutaSnap: {n_files} files, {total} mutants, {jobs} workers{flags}",
+           f"Score: {score:.1f}% ({round(100.0 * killed / total, 1) if total else 0.0:.1f}% assertion-only)",
+           f"Breakdown: {killed} assert, {crashed} crash, {len(surv)} survived, {len(uncov)} uncovered"]
     if surv:
         tinfo = lambda t: "all" if t == "ALL" else f"{len(t)} ({', '.join(t[:2])})"
         out += ["\nSurvived (covered, but no test noticed; some may be equivalent):"] + [

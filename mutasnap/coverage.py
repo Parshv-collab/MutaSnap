@@ -8,22 +8,22 @@ import unittest
 
 def build_coverage(root, tests_dir="tests", src="."):
     """Run baseline suite with settrace and return (line_map, import_time, duration)."""
-    root = os.path.abspath(root)
+    root = os.path.realpath(root)
     tdir = os.path.join(root, tests_dir)
     if not os.path.isdir(tdir):
         raise RuntimeError(f"Tests directory not found: {tests_dir}")
     has_pkg = os.path.isfile(os.path.join(tdir, "__init__.py"))
-    old_path, old_mods, old_trace = list(sys.path), set(sys.modules), sys.gettrace()
+    old_path, old_mods = list(sys.path), set(sys.modules)
+    old_trace, old_thread = sys.gettrace(), getattr(threading, "gettrace", lambda: threading._trace_hook)()
     # Include src so src/ layouts resolve against the project rather than an editable install;
     # include tests_dir when it lacks __init__.py so discover() can import test modules.
-    extra = [os.path.join(root, src)] if os.path.normpath(src) != "." else []
-    sys.path[:0] = ([root] + extra) if has_pkg else ([root] + extra + [tdir])
+    sys.path[:0] = [root] + ([os.path.join(root, src)] if src != "." else []) + ([] if has_pkg else [tdir])
     line_map, imp, cur = {}, set(), [None]
 
     def trace(frame, event, arg):
         fn = frame.f_code.co_filename
         # Skip synthetic frames (<string>) and files outside the project root.
-        if fn.startswith("<") or not (afn := os.path.abspath(fn)).startswith(root + os.sep):
+        if fn.startswith("<") or not (afn := os.path.realpath(fn)).startswith(root + os.sep):
             return None
         if event == "line":
             key = (os.path.normpath(os.path.relpath(afn, root)), frame.f_lineno)
@@ -50,8 +50,8 @@ def build_coverage(root, tests_dir="tests", src="."):
         res = CovResult()
         suite.run(res)
     finally:
-        # Restore outer tracer on both sys and threading so nested runs do not blind outer tracers.
-        threading.settrace(old_trace)
+        # Restore outer tracers independently so nested runs do not overwrite caller hooks.
+        threading.settrace(old_thread)
         sys.settrace(old_trace)
         sys.path[:] = old_path
         # Evict modules imported during discovery so repeated in-process runs do not see stale modules.

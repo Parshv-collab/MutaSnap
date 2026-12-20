@@ -32,6 +32,8 @@ def parse_diff(diff_text):
 
 def changed_lines(root, base="HEAD", src="."):
     """Return {rel_path: set_of_linenos} for changed non-test .py files."""
+    if base.startswith("-"):
+        raise RuntimeError(f"Invalid --base ref: {base}")
     # -c flags override user git config (noprefix, mnemonicPrefix, color.diff, quotePath) that break parse_diff.
     cmd = ["git", "-C", root, "-c", "color.diff=never", "-c", "diff.noprefix=false",
            "-c", "diff.mnemonicPrefix=false", "-c", "core.quotePath=false", "diff", "-U0", "--relative", base]
@@ -54,7 +56,6 @@ def all_source_lines(root, src="."):
         rskip = ROOT_SKIP if d == os.path.normpath(root) else ()
         dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x not in rskip and x.lower() not in ("test", "tests")]
         for f in sorted(files):
-            rel = os.path.normpath(os.path.relpath(os.path.join(d, f), root))
-            if f.endswith(".py") and not is_test_file(rel):
-                out[rel] = None
+            if f.endswith(".py") and not is_test_file(rel := os.path.relpath(os.path.join(d, f), root)):
+                out[os.path.normpath(rel)] = None
     return out

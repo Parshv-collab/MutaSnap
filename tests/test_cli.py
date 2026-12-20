@@ -248,6 +248,18 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(r_bom.returncode, 0, r_bom.stderr)
             self.assertIn("100.0%", r_bom.stdout)
 
+            # Existing PYTHONPATH must be preserved in worker subprocesses
+            with open(os.path.join(ext, "ext_dep.py"), "w") as f:
+                f.write("VAL = 7\n")
+            with open(os.path.join(sub, "app.py"), "w") as f:
+                f.write("import ext_dep\ndef get():\n    return ext_dep.VAL\n")
+            with open(os.path.join(sub, "tests", "test_app.py"), "w") as f:
+                f.write("import unittest, app\nclass T(unittest.TestCase):\n    def test_g(self): self.assertEqual(app.get(), 7)\n")
+            env_pp = dict(os.environ, PYTHONPATH=os.pathsep.join([REPO_ROOT, ext]))
+            r_pp = subprocess.run([sys.executable, "-m", "mutasnap", "--all"], cwd=sub, env=env_pp, capture_output=True, text=True)
+            self.assertEqual(r_pp.returncode, 0, r_pp.stderr)
+            self.assertIn("100.0%", r_pp.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

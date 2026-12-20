@@ -147,20 +147,24 @@ class TestInProcess(unittest.TestCase):
                 f.write("def g(): return 42\n")
             with open(os.path.join(tmp, "tests", "test_cov_xyz.py"), "w") as f:
                 f.write("import unittest, cov_mod_xyz\nclass T(unittest.TestCase):\n    def test_g(self): self.assertEqual(cov_mod_xyz.g(), 42)\n")
+            import threading
             old_path = list(sys.path)
             old_trace = sys.gettrace()
-            dummy = lambda frame, event, arg: None
-            sys.settrace(dummy)
+            get_ttrace = getattr(threading, "gettrace", lambda: threading._trace_hook)
+            old_ttrace = get_ttrace()
+            sys_dummy = lambda frame, event, arg: None
+            thread_dummy = lambda frame, event, arg: None
+            sys.settrace(sys_dummy)
+            threading.settrace(thread_dummy)
             try:
                 _, _, dur = build_coverage(tmp, "tests")
-                self.assertIs(sys.gettrace(), dummy)
-                if hasattr(__import__("threading"), "gettrace"):
-                    self.assertIs(__import__("threading").gettrace(), dummy)
+                self.assertIs(sys.gettrace(), sys_dummy)
+                self.assertIs(get_ttrace(), thread_dummy)
                 self.assertEqual(sys.path, old_path)
                 self.assertNotIn("cov_mod_xyz", sys.modules)
                 self.assertLess(dur, 60.0)
             finally:
-                __import__("threading").settrace(None)
+                threading.settrace(old_ttrace)
                 sys.settrace(old_trace)
 
 
