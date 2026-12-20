@@ -51,11 +51,12 @@ def _format_report(n_files, kept, jobs, truncated, dropped=0):
 def main(argv=None):
     """Run MutaSnap CLI and return exit code (0 OK, 1 below min-score, 2 error)."""
     args = _parse_args(argv)
-    root, originals, raw_sites = os.getcwd(), {}, []
+    root, originals, raw_sites = os.path.realpath(os.getcwd()), {}, []
     try:
         if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1) or not os.path.isdir(args.src):
             raise ValueError("--jobs/--max-mutants must be >= 1 and --src must exist.")
-        args.src, args.tests = os.path.relpath(args.src, root), os.path.relpath(args.tests, root)
+        args.src = os.path.relpath(os.path.realpath(args.src), root)
+        args.tests = os.path.relpath(os.path.realpath(args.tests), root)
         if any(p == ".." or p.startswith(".." + os.sep) for p in (args.src, args.tests)):
             raise ValueError("--src and --tests must stay inside the project root.")
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
