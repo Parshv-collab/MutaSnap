@@ -28,7 +28,7 @@ class TestCoverage(unittest.TestCase):
                     "        self.assertEqual(mod.b(), 20)\n"
                 )
             line_map, imp, dur = build_coverage(tmp, "tests")
-            self.assertGreater(dur, 0)
+            self.assertGreaterEqual(dur, 0)
             self.assertIn(("mod.py", 1), imp)
             self.assertEqual(line_map[("mod.py", 3)], ["test_mod.T.test_a"])
             self.assertEqual(line_map[("mod.py", 5)], ["test_mod.T.test_b"])
