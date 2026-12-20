@@ -1,65 +1,41 @@
 # Coverage and Scoring Model
 
-This document explains how MutaSnap collects per-test coverage, handles import-time code, selects tests for each mutant, and computes the mutation score.
+## 1. `sys.settrace` observation & attribution (`mutasnap/coverage.py`)
 
-## 1. How `sys.settrace` observes execution
+During baseline execution, MutaSnap installs a trace hook via `sys.settrace(trace)` (saving any outer tracer with `sys.gettrace()` and restoring it in `finally:`):
 
-During the baseline run (`mutasnap/coverage.py`), MutaSnap installs a trace function with `sys.settrace(trace)` before discovering and running the `unittest` suite.
+- Frames whose `co_filename` is outside `root` return `None`, skipping line-by-line tracing in the Python standard library and third-party packages.
+- `CovResult` (a `unittest.TestResult` subclass) sets `cur[0] = test.id()` in `startTest` and resets `cur[0] = None` in `stopTest`.
+- `"line"` events while `cur[0]` is set are recorded in `line_map[(rel_path, lineno)]`; `"line"` events while `cur[0]` is `None` go into `import_time`.
 
-- On every frame event, MutaSnap checks `frame.f_code.co_filename`.
-- If the file is **outside** the project root (`not fn.startswith(root + os.sep)`), `trace` returns `None`. In Python's trace protocol, returning `None` disables further line tracing for that frame, avoiding overhead in the Python standard library and third-party packages.
-- If the file is **inside** the project root and `event == "line"`, MutaSnap records `(rel_path, frame.f_lineno)`.
+**Limitations**: `sys.settrace` traces only the main thread of the current Python process. Lines executed only in spawned threads or child `subprocess` calls are not attributed to tests.
 
-**Thread limitation**: `sys.settrace` only traces the main thread. If your tests spawn worker threads that execute production lines not touched by the main thread, those lines will not appear in the trace and will be reported as `uncovered`.
+## 2. Test selection & import-time handling (`mutasnap/__main__.py`, `mutasnap/runner.py`)
 
-## 2. Attributing lines to individual `unittest` cases
+For each mutable site `(rel, lineno)`:
 
-MutaSnap subclasses `unittest.TestResult` (`CovResult`):
+1. **If `(rel, lineno)` is in `import_time`**: MutaSnap assigns `"ALL"` and runs `python -B -m unittest discover -f -s <tests_dir> -t <top>`, because module import precedes every test and a mutated module-level line can affect any test.
+2. **Else if `(rel, lineno)` is in `line_map`**: MutaSnap runs `python -B -m unittest -f <id1> <id2> ...` (or falls back to `discover -f` if `len(tests) > 300` to avoid OS command-line length limits).
+3. **Else**: no test executed the line; MutaSnap skips running tests and classifies it as `"uncovered"`.
 
-- `startTest(self, test)` sets `cur[0] = test.id()` (for example, `test_pricing.TestPricingWeak.test_basic_order`).
-- `stopTest(self, test)` resets `cur[0] = None`.
+## 3. Why coverage does not guarantee behavioural detection
 
-Every `"line"` event observed while `cur[0]` is non-empty is added to `line_map[(rel_path, lineno)]`. At the end of the baseline run, `line_map` maps each executed `(file, line)` pair to a sorted list of `unittest` test IDs that executed that line.
+Line coverage proves only that Python stepped onto a line, not that any assertion checked the computed value or side effect. In `tests/demo/test_weak.py`, `assertGreater(total_price(100, 12, 10), 0)` covers every line of `total_price`, yet 11 of 14 mutants in `total_price` survive.
 
-## 3. Import-time execution vs per-test execution
+## 4. Statuses and score formula
 
-Lines executed when `cur[0]` is `None`—such as module-level constants, `def` headers, default argument expressions, class bodies, and top-level imports—are recorded in a separate `import_time` set rather than `line_map`.
-
-When MutaSnap selects tests for a mutant at `(rel_path, lineno)`:
-
-1. **If `(rel_path, lineno)` is in `line_map`**: MutaSnap runs **only** those covering test IDs (`python -B -m unittest <id1> <id2> ...`).
-2. **Else if `(rel_path, lineno)` is in `import_time`**: MutaSnap marks the mutant `"ALL"` and runs the **full suite** (`python -B -m unittest discover -s <tests_dir>`), because module import happens before any single test runs and any test may depend on the mutated module-level state.
-3. **Else**: no test executed the line at all; MutaSnap skips running tests and classifies the mutant as `"uncovered"`.
-
-*(If a line executed both at import time and inside a test, `line_map` takes precedence because the line is not import-time-only.)*
-
-## 4. Why coverage does not guarantee behavioural detection
-
-Line coverage only records that Python's interpreter stepped onto a line. It does not record whether:
-
-- an assertion inspected the computed value,
-- the boundary condition (`>=` vs `>`) was exercised, or
-- a side effect was verified.
-
-For example, in `tests/demo/test_weak.py`, `self.assertGreater(pricing.total_price(100, 12, 10), 0)` executes every line of `total_price`, giving 100% line coverage of `total_price`, yet 10 of 13 mutants in `total_price` still **survive** because `> 0` cannot distinguish `total * 0.9` from `total / 0.9` or `total - discount` from `total + discount`.
-
-## 5. Mutation score formula
+- **`killed` (`assert`)**: non-zero exit with `AssertionError` in `stderr`, or timeout (`max(5.0, 3.0 * baseline_duration)`s).
+- **`crashed` (`crash`)**: non-zero exit without `AssertionError` in `stderr` (heuristic for runtime crashes such as `NameError` or `TypeError`).
+- **`survived`**: covered, all selected tests passed.
+- **`uncovered`**: no test covered the line.
 
 ```text
-score = killed / (killed + survived + uncovered)
+score = (killed + crashed) / (killed + crashed + survived + uncovered)
 ```
 
-- **Killed**: a covering test failed (non-zero exit code) or timed out (`max(5.0, 3.0 * baseline_duration)` seconds).
-- **Survived**: the line was covered, all selected tests passed.
-- **Uncovered**: no test covered the line (not executed).
+If all generated mutants fail `compile()` (`total == 0`), `score` is `0.0%`.
 
-Uncovered mutants are included in the denominator so untested changed lines reduce the score rather than hiding behind a high kill rate on a small tested subset. If 0 mutants are generated, MutaSnap prints `No changed lines to mutate.` and exits `0`.
+### Illustrative numerical examples
 
-### Numerical examples (illustrative)
-
-- **Illustrative Example A**: Suppose 10 mutants are generated: 7 are `killed`, 2 are `survived`, and 1 is `uncovered`.
-  - `score = 7 / (7 + 2 + 1) = 7 / 10 = 70%`
-- **Illustrative Example B**: Suppose 8 mutants are generated: 4 are `killed`, 0 are `survived`, and 4 are `uncovered`.
-  - Even with zero covered survivors, `score = 4 / (4 + 0 + 4) = 4 / 8 = 50%`, highlighting that half of the mutated lines were never tested.
-
-*(For real measured scores from the repository's demo project, see `README.md` §8 and `TESTING.md`.)*
+- **Illustrative Example A**: 10 kept mutants: 6 `killed` (assertion), 1 `crashed` (crash-only), 2 `survived`, 1 `uncovered` → `score = (6 + 1) / 10 = 70.0%`.
+- **Illustrative Example B**: 8 kept mutants: 4 `killed`, 0 `crashed`, 0 `survived`, 4 `uncovered` → `score = 4 / 8 = 50.0%`.

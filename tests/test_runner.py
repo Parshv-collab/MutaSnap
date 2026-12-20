@@ -65,6 +65,18 @@ class TestRunner(unittest.TestCase):
             s4 = run_mutants(tmp, "tests", items, {"pricing.py": orig}, max(5.0, 3 * dur), jobs=4)
             self.assertEqual(s1, s4)
 
+    def test_control_run_failure_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            orig = "x = 1\n"
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write(orig)
+            from mutasnap.mutate import find_sites
+            items = [("app.py", find_sites(orig, None)[0], ["nonexistent_test"])]
+            with self.assertRaises(RuntimeError) as ctx:
+                run_mutants(tmp, "missing_tests", items, {"app.py": orig}, timeout=2.0)
+            self.assertIn("Control run failed", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

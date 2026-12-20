@@ -51,7 +51,7 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(res_strong.returncode, 0, res_strong.stderr)
             # Only the equivalent mutant (discount >= 0) may survive in total_price
             self.assertNotIn("qty >= 10", res_strong.stdout)
-            self.assertNotIn("0  ->  1", res_strong.stdout)
+            self.assertNotIn("pricing.py:5  0  ->  1", res_strong.stdout)
             self.assertIn("Uncovered (no test runs this line):", res_strong.stdout)
 
     def test_bad_inputs_exit_2_without_traceback(self):
@@ -123,7 +123,25 @@ class TestCLI(unittest.TestCase):
             res = self._run_cli(tmp, "--all", "--src", "pkg", "--jobs", "2")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("1  ->  0", res.stdout)
-            self.assertIn("2 survived", res.stdout)
+            self.assertIn("2 surv", res.stdout)
+
+    def test_src_layout_supported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "src", "mypkg"))
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "src", "mypkg", "__init__.py"), "w") as f:
+                f.write("")
+            with open(os.path.join(tmp, "src", "mypkg", "calc.py"), "w") as f:
+                f.write("def add(a, b):\n    return a + b\n")
+            with open(os.path.join(tmp, "tests", "test_calc.py"), "w") as f:
+                f.write(
+                    "import unittest\nfrom mypkg.calc import add\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_add(self): self.assertEqual(add(2, 3), 5)\n"
+                )
+            res = self._run_cli(tmp, "--all", "--src", "src")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("100.0%", res.stdout)
 
 
 if __name__ == "__main__":

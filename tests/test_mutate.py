@@ -43,6 +43,19 @@ class TestMutate(unittest.TestCase):
         self.assertIn("a == 1", joined)
         self.assertIn("a != 0", joined)
 
+    def test_extended_operators(self):
+        src = (
+            "def ext(a, b, items):\n"
+            "    assert a is None\n"
+            "    x = 1 if a in items else 2\n"
+            "    x += 3\n"
+            "    return (a // b) + (a % b) + (a ** 2)\n"
+        )
+        muts = [make_mutant(src, s)[0] for s in find_sites(src, None)]
+        joined = "\n---\n".join(muts)
+        for expected in ("is not None", "not a is None", "a not in items", "not a in items", "x -= 3", "a / b", "a * b", "a * 2"):
+            self.assertIn(expected, joined)
+
     def test_never_mutate_docstrings_strings_annotations_main(self):
         src = (
             '"""Module docstring 0 + 1."""\n'
@@ -56,8 +69,8 @@ class TestMutate(unittest.TestCase):
             "    z = 1 + 0\n"
         )
         sites = find_sites(src, None)
-        # Only s = ..., return ..., and maybe y? AnnAssign is not in del_stmt, so only s= and return
-        self.assertEqual(len(sites), 2)
+        # s = ..., y = 5 (value only, not annotation), and return (s, y)
+        self.assertEqual(len(sites), 3)
         for s in sites:
             mut_src, _ = make_mutant(src, s)
             self.assertIn('"""Module docstring 0 + 1."""', mut_src)
@@ -65,7 +78,7 @@ class TestMutate(unittest.TestCase):
             self.assertIn("z = 1 + 0", mut_src)
             self.assertIn("-> True:", mut_src)
             self.assertIn("x: 0 == 1", mut_src)
-            self.assertIn("y: 1 + 0 = 5", mut_src)
+            self.assertIn("y: 1 + 0 = ", mut_src)
 
     def test_bool_not_mutated_as_int(self):
         src = "x = True\n"

@@ -3,14 +3,14 @@ import os
 import re
 import subprocess
 
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", ".mutasnap"}
+SKIP_DIRS = set(".git __pycache__ .venv venv env .tox build dist node_modules .eggs .mutasnap".split())
 
 
 def is_test_file(rel_path):
     """Return True if rel_path is a test file or inside a test directory."""
     parts = os.path.normpath(rel_path).split(os.sep)
     return any(p.lower() in ("test", "tests") for p in parts[:-1]) or (
-        parts[-1].startswith("test_") or parts[-1].endswith("_test.py")
+        parts[-1].startswith("test_") or parts[-1].endswith("_test.py") or parts[-1] in ("conftest.py", "tests.py")
     )
 
 
@@ -31,14 +31,10 @@ def parse_diff(diff_text):
 
 def changed_lines(root, base="HEAD", src="."):
     """Return {rel_path: set_of_linenos} for changed non-test .py files."""
-    try:
-        # -U0 gives exact changed line ranges; --relative keeps paths relative to root from subdirs;
-        # -c flags override user git config (noprefix, mnemonicPrefix, color.diff) that would break parse_diff.
-        cmd = ["git", "-C", root, "-c", "color.diff=never", "-c", "diff.noprefix=false",
-               "-c", "diff.mnemonicPrefix=false", "diff", "-U0", "--relative", base]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-    except FileNotFoundError:
-        raise RuntimeError("git is not installed or not on PATH.")
+    # -c flags override user git config (noprefix, mnemonicPrefix, color.diff, quotePath) that break parse_diff.
+    cmd = ["git", "-C", root, "-c", "color.diff=never", "-c", "diff.noprefix=false",
+           "-c", "diff.mnemonicPrefix=false", "-c", "core.quotePath=false", "diff", "-U0", "--relative", base]
+    res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError((res.stderr.strip() or "git diff failed").splitlines()[0])
     s = os.path.normpath(src)

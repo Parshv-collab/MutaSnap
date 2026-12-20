@@ -1,15 +1,13 @@
 """AST mutation engine for MutaSnap."""
 import ast
 from collections import namedtuple
-import copy
 
 Site = namedtuple("Site", "idx kind arg lineno orig")
-
 OP_SWAP = {
-    ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
-    ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
-    ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult,
-    ast.And: ast.Or, ast.Or: ast.And,
+    ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is,
+    ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult, ast.FloorDiv: ast.Div,
+    ast.Mod: ast.Mult, ast.Pow: ast.Mult, ast.And: ast.Or, ast.Or: ast.And,
 }
 
 
@@ -47,24 +45,19 @@ def _site_specs(n):
         return [("op", None)]
     if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not):
         return [("del_not", None)]
-    if isinstance(n, (ast.If, ast.While)) and not (
+    if isinstance(n, (ast.If, ast.While, ast.IfExp, ast.Assert)) and not (
         # Skip already-negated tests to avoid producing equivalent double-negations.
         isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
     ):
         return [("neg_test", None)]
-    if isinstance(n, ast.Constant):
+    if isinstance(n, ast.Constant) and isinstance(n.value, int):
         # Check bool before int because bool subclasses int in Python (True == 1, False == 0).
-        if isinstance(n.value, bool):
-            return [("bool", None)]
-        if isinstance(n.value, int) and n.value in (0, 1):
-            return [("int", None)]
+        return [("bool" if isinstance(n.value, bool) else "int", None)]
     if isinstance(n, ast.Return) and n.value is not None:
         if not (isinstance(n.value, ast.Constant) and n.value.value is None):
             return [("ret_none", None)]
-    if isinstance(n, (ast.Assign, ast.AugAssign)) or (
-        isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
-    ):
-        return [("del_stmt", None)]
+    if isinstance(n, (ast.AugAssign, ast.Assign)) or (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)):
+        return ([("op", None)] if isinstance(n, ast.AugAssign) and type(n.op) in OP_SWAP else []) + [("del_stmt", None)]
     return []
 
 
@@ -83,9 +76,9 @@ def find_sites(src, allowed_lines):
 
 
 def make_mutant(src, site):
-    """Apply site to a fresh AST copy and return (mutated_src, mut_seg) or None."""
-    # Mutate a fresh deep copy per site so earlier mutations never leak into later mutants.
-    tree = copy.deepcopy(ast.parse(src))
+    """Apply site to a fresh AST tree and return (mutated_src, mut_seg) or None."""
+    # Re-parse a fresh tree per site so earlier mutations never leak into later mutants.
+    tree = ast.parse(src)
     node = list(ast.walk(tree))[site.idx]
     if site.kind == "cmp":
         node.ops[site.arg] = OP_SWAP[type(node.ops[site.arg])]()
@@ -97,7 +90,8 @@ def make_mutant(src, site):
         node.test = ast.UnaryOp(op=ast.Not(), operand=node.test)
         node = node.test
     elif site.kind in ("bool", "int"):
-        node.value = (not node.value) if site.kind == "bool" else (1 - node.value)
+        v = node.value
+        node.value = (not v) if site.kind == "bool" else ((1 - v) if v in (0, 1) else v + 1)
     elif site.kind == "ret_none":
         node.value = ast.Constant(value=None)
     else:

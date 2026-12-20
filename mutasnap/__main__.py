@@ -1,5 +1,6 @@
 """CLI entry point and reporting for MutaSnap."""
 import argparse
+from collections import namedtuple
 import os
 import sys
 
@@ -8,43 +9,46 @@ from mutasnap.mutate import find_sites
 from mutasnap.runner import run_mutants
 from mutasnap.scope import all_source_lines, changed_lines
 
+Result = namedtuple("Result", "rel lineno orig mut tests status")
+
 
 def _parse_args(argv):
     p = argparse.ArgumentParser(prog="mutasnap")
-    p.add_argument("--src", default=".")
-    p.add_argument("--tests", default="tests")
-    p.add_argument("--base", default="HEAD")
-    p.add_argument("--all", action="store_true")
-    p.add_argument("--jobs", type=int, default=1)
-    p.add_argument("--min-score", type=float, default=None)
-    p.add_argument("--max-mutants", type=int, default=None)
+    for opt, kw in [("--src", {"default": "."}), ("--tests", {"default": "tests"}), ("--base", {"default": "HEAD"}),
+                    ("--all", {"action": "store_true"}), ("--jobs", {"type": int, "default": 1}),
+                    ("--min-score", {"type": float}), ("--max-mutants", {"type": int})]:
+        p.add_argument(opt, **kw)
     return p.parse_args(argv)
 
 
-def _format_report(n_files, n_lines, mutants, statuses, jobs, truncated):
-    killed = statuses.count("killed")
-    surv = [m for m, s in zip(mutants, statuses) if s == "survived"]
-    uncov = [m for m, s in zip(mutants, statuses) if s == "uncovered"]
-    total = len(statuses)
-    # Include uncovered mutants in the denominator so untested changed lines lower the score.
-    score = (100.0 * killed / total) if total else 100.0
+def _format_report(n_files, n_lines, kept, jobs, truncated, dropped=0):
+    killed, crashed = sum(1 for r in kept if r.status == "killed"), sum(1 for r in kept if r.status == "crashed")
+    surv = sorted((r for r in kept if r.status == "survived"), key=lambda r: (r.rel, r.lineno))
+    uncov = sorted((r for r in kept if r.status == "uncovered"), key=lambda r: (r.rel, r.lineno))
+    total = len(kept)
+    score = (100.0 * (killed + crashed) / total) if total else 0.0
     out = [
-        f"MutaSnap: {n_files} files, {n_lines} changed lines, {total} mutants, {jobs} workers",
-        f"Score: {score:.0f}% ({killed} killed, {len(surv)} survived, {len(uncov)} uncovered)",
+        f"MutaSnap: {n_files} files, {n_lines} lines, {total} mutants, {jobs} workers",
+        f"Score: {score:.1f}% ({killed + crashed} killed [{killed}a/{crashed}c], {len(surv)} surv, {len(uncov)} uncov)",
     ]
     if surv:
         out += ["\nSurvived (covered, but no test noticed):"] + [
-            f"  {r}:{ln}  {o}  ->  {m}  [tests run: {'all' if t == 'ALL' else len(t)}]"
-            for r, ln, o, m, _, t in surv[:20]
-        ]
+            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}  [tests run: {'all' if r.tests == 'ALL' else len(r.tests)}]"
+            for r in surv[:20]
+        ] + ([f"  ... and {len(surv) - 20} more"] if len(surv) > 20 else [])
     if uncov and len(surv) < 20:
+        cap = 20 - len(surv)
         out += ["\nUncovered (no test runs this line):"] + [
-            f"  {r}:{ln}  {o}  ->  {m}" for r, ln, o, m, _, _ in uncov[: 20 - len(surv)]
-        ]
+            f"  {r.rel}:{r.lineno}  {r.orig}  ->  {r.mut}" for r in uncov[:cap]
+        ] + ([f"  ... and {len(uncov) - cap} more"] if len(uncov) > cap else [])
     if truncated:
         out.append(f"Note: truncated to {total} mutants (--max-mutants).")
+    if dropped:
+        out.append(f"Note: {dropped} mutants could not be generated.")
     if surv:
         out.append("Note: some survivors may be equivalent mutants.")
+    if os.environ.get("GITHUB_ACTIONS"):
+        out += [f"::warning file={r.rel},line={r.lineno}::mutant survived: {r.orig} -> {r.mut}" for r in surv[:20]]
     return "\n".join(out), score
 
 
@@ -54,8 +58,7 @@ def main(argv=None):
     if args.jobs < 1 or (args.max_mutants is not None and args.max_mutants < 1) or not os.path.isdir(args.src):
         print("Error: --jobs/--max-mutants must be >= 1 and --src must exist.", file=sys.stderr)
         return 2
-    root = os.getcwd()
-    originals, raw_sites = {}, []
+    root, originals, raw_sites = os.getcwd(), {}, []
     try:
         scope = all_source_lines(root, args.src) if args.all else changed_lines(root, args.base, args.src)
         for rel, allowed in sorted(scope.items()):
@@ -65,19 +68,19 @@ def main(argv=None):
         if not raw_sites:
             print("No changed lines to mutate.")
             return 0
-        line_map, imp, dur = build_coverage(root, args.tests)
+        line_map, imp, dur = build_coverage(root, args.tests, args.src)
+        if (trunc := args.max_mutants is not None and len(raw_sites) > args.max_mutants):
+            step = len(raw_sites) / args.max_mutants
+            raw_sites = [raw_sites[int(i * step)] for i in range(args.max_mutants)]
+        # Lines executed at import time must run the full suite because module import precedes every test.
+        items = [(r, s, "ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])) for r, s in raw_sites]
+        results = run_mutants(root, args.tests, items, originals, max(5.0, 3.0 * dur), args.jobs, args.src)
     except (RuntimeError, OSError, SyntaxError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    trunc = args.max_mutants is not None and len(raw_sites) > args.max_mutants
-    raw_sites = raw_sites[: args.max_mutants] if trunc else raw_sites
-    # Prefer per-test coverage; fall back to full suite only when the line ran solely at import time.
-    items = [(r, s, line_map.get((r, s.lineno)) or ("ALL" if (r, s.lineno) in imp else [])) for r, s in raw_sites]
-    results = run_mutants(root, args.tests, items, originals, max(5.0, 3.0 * dur), args.jobs)
-    kept = [(r, s.lineno, s.orig, seg, "", t, st) for (r, s, t), (st, seg) in zip(items, results) if st]
-    mutants, statuses = [k[:6] for k in kept], [k[6] for k in kept]
+    kept = [Result(r, s.lineno, s.orig, seg, t, st) for (r, s, t), (st, seg) in zip(items, results) if st]
     n_lines = sum(len(originals[r].splitlines()) if v is None else len(v) for r, v in scope.items())
-    text, score = _format_report(len(scope), n_lines, mutants, statuses, args.jobs, trunc)
+    text, score = _format_report(len(scope), n_lines, kept, args.jobs, trunc, len(items) - len(kept))
     print(text)
     return 1 if args.min_score is not None and score < args.min_score else 0
 

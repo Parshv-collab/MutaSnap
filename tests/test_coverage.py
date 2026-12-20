@@ -32,6 +32,7 @@ class TestCoverage(unittest.TestCase):
             self.assertIn(("mod.py", 1), imp)
             self.assertEqual(line_map[("mod.py", 3)], ["test_mod.T.test_a"])
             self.assertEqual(line_map[("mod.py", 5)], ["test_mod.T.test_b"])
+            self.assertFalse(any(f.startswith("<") for f, _ in line_map))
 
     def test_failing_baseline_raises(self):
         with tempfile.TemporaryDirectory() as tmp:

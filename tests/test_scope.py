@@ -13,6 +13,8 @@ class TestScope(unittest.TestCase):
         self.assertTrue(is_test_file("pkg/test/bar.py"))
         self.assertTrue(is_test_file("pkg/test_a.py"))
         self.assertTrue(is_test_file("pkg/a_test.py"))
+        self.assertTrue(is_test_file("conftest.py"))
+        self.assertTrue(is_test_file("app/tests.py"))
         self.assertFalse(is_test_file("pkg/pricing.py"))
         self.assertFalse(is_test_file("testing/pricing.py"))
 
@@ -90,6 +92,21 @@ class TestScope(unittest.TestCase):
             with open(os.path.join(tmp, "app.py"), "w") as f:
                 f.write("x = 2\n")
             self.assertEqual(changed_lines(tmp, "HEAD", "."), {"app.py": {1}})
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_git_non_ascii_filename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp, check=True)
+            p = os.path.join(tmp, "café.py")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, check=True, capture_output=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("x = 2\n")
+            self.assertEqual(changed_lines(tmp, "HEAD", "."), {"café.py": {1}})
 
     def test_not_a_git_repo_raises(self):
         with tempfile.TemporaryDirectory() as tmp:
