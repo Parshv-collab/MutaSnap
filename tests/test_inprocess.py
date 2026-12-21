@@ -135,7 +135,7 @@ class TestInProcess(unittest.TestCase):
                 with contextlib.redirect_stdout(out2):
                     rc2 = main(["--all"])
                 self.assertEqual(rc2, 0)
-                self.assertIn("No changed lines to mutate.", out2.getvalue())
+                self.assertIn("No mutable lines.", out2.getvalue())
             finally:
                 os.chdir(old_cwd)
 

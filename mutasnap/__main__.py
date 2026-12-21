@@ -62,7 +62,7 @@ def main(argv=None):
                 originals[rel] = fh.read()
             raw_sites.extend((rel, s) for s in find_sites(originals[rel], allowed))
         if not raw_sites:
-            print("No changed lines to mutate. (New files only count after `git add -N <file>`.)")
+            print("No mutable lines." if args.all else "No changed lines to mutate. (New files need `git add -N`.)")
             return 0
         line_map, imp, dur = build_coverage(root, args.tests, args.src)
         if (trunc := args.max_mutants is not None and len(raw_sites) > args.max_mutants):

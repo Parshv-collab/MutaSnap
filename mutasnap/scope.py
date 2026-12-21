@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 
-SKIP_DIRS = set(".git __pycache__ .venv venv .tox node_modules .eggs .mutasnap".split())
+SKIP_DIRS = set(".git __pycache__ .venv venv .tox .mypy_cache .pytest_cache node_modules .eggs .mutasnap".split())
 ROOT_SKIP = {"env", "build", "dist"}
 
 

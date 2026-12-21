@@ -49,7 +49,7 @@ def run_mutants(root, tests_dir, items, originals, timeout, jobs=1, src="."):
     if not any(t for _, _, t in items):
         return [("uncovered", res[1]) if (res := make_mutant(originals[r], s)) else (None, "") for r, s, _ in items]
     n = max(1, min(jobs, len(items)))
-    root_abs = os.path.abspath(root)
+    root_abs = os.path.realpath(root)
     ignore = lambda path, names: [x for x in names if x in SKIP_DIRS or (path == root_abs and x in ROOT_SKIP)]
     with tempfile.TemporaryDirectory() as tmp:
         q = queue.Queue()
