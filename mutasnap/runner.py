@@ -54,10 +54,9 @@ def run_mutants(root, tests_dir, items, originals, timeout, jobs=1, src="."):
     with tempfile.TemporaryDirectory() as tmp:
         q = queue.Queue()
         for i in range(n):
-            w = shutil.copytree(root_abs, os.path.join(tmp, f"w{i}"), ignore=ignore)
-            q.put(w)
+            q.put(shutil.copytree(root_abs, os.path.join(tmp, f"w{i}"), ignore=ignore))
         # Control run on unmutated copy verifies temp-copy imports and unittest discovery work before mutating.
-        st, info = _run_one(w, tests_dir, (items[0][0], None, "ALL"), originals[items[0][0]], timeout, src)
+        st, info = _run_one(q.queue[0], tests_dir, (items[0][0], None, "ALL"), originals[items[0][0]], timeout, src)
         if st != "survived":
             raise RuntimeError(f"Control run failed in temporary copy: {info}")
 

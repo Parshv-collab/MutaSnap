@@ -23,10 +23,9 @@ def parse_diff(diff_text):
             # Ignore deleted files (+++ /dev/null) since there is no new file to mutate.
             cur = line[6:].strip() if line.startswith("+++ b/") else None
         elif cur and (m := re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", line)):
-            start, count = int(m.group(1)), 1 if m.group(2) is None else int(m.group(2))
             # count == 0 marks pure deletions in the old file; only new/modified lines can be mutated.
-            if count > 0:
-                changed.setdefault(cur, set()).update(range(start, start + count))
+            if (count := int(m.group(2) or 1)) > 0:
+                changed.setdefault(cur, set()).update(range(int(m.group(1)), int(m.group(1)) + count))
     return changed
 
 
@@ -45,6 +44,7 @@ def changed_lines(root, base="HEAD", src="."):
     return {
         os.path.normpath(k): v for k, v in parse_diff(res.stdout).items()
         if k.endswith(".py") and not is_test_file(k) and v and os.path.isfile(os.path.join(root, k))
+        and not ((set((p := os.path.normpath(k).split(os.sep))[:-1]) & SKIP_DIRS) or (len(p) > 1 and p[0] in ROOT_SKIP))
         and (s == "." or os.path.normpath(k).startswith(s + os.sep))
     }
 

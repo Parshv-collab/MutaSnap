@@ -112,6 +112,16 @@ class TestMutate(unittest.TestCase):
         self.assertTrue(all(s[3] == 7 for s in sites))
         self.assertTrue(any("n + 1" in s[4] for s in sites))
 
+    def test_pragma_no_mutate(self):
+        src = (
+            "def f(x):\n"
+            "    print(x)  # pragma: no mutate\n"
+            "    return x + 1\n"
+        )
+        sites = find_sites(src)
+        self.assertTrue(sites)
+        self.assertTrue(all(s.lineno == 3 for s in sites))
+
 
 if __name__ == "__main__":
     unittest.main()

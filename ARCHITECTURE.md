@@ -1,6 +1,6 @@
 # MutaSnap Architecture
 
-This document describes the internal architecture of MutaSnap across its production modules (`300 / 300` counted LOC).
+This document describes the internal architecture of MutaSnap across its production modules (`299 / 300` counted LOC).
 
 ## 1. Repository structure
 
@@ -36,7 +36,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `root`, `base` (default `HEAD`), `src` (default `.`).
 - **Output**: `{rel_path: set_of_linenos}` in diff mode, or `{rel_path: None}` in `--all` mode.
-- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>` (rejecting `base` values starting with `-`). Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`), deleted files, and files outside `--src`. `--all` walks `--src` skipping `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `.tox`, `.mypy_cache`, `.pytest_cache`, `node_modules`, `.eggs`, `.mutasnap`) everywhere and `ROOT_SKIP` (`env`, `build`, `dist`) at the project root.
+- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>` (rejecting `base` values starting with `-`). Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`), deleted files, files outside `--src`, and paths under `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `.tox`, `.mypy_cache`, `.pytest_cache`, `node_modules`, `.eggs`, `.mutasnap`) or `ROOT_SKIP` (`env`, `build`, `dist` at project root) in both diff mode and `--all` mode.
 - **Failure cases**: Missing `git` (`OSError`) or non-zero `git diff` exit raises `RuntimeError` / `OSError` -> exit `2`.
 
 ## 4. Hunk parsing (`mutasnap/scope.py`)
@@ -46,15 +46,15 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 ## 5. AST site enumeration & fresh-tree mutation (`mutasnap/mutate.py`)
 
 - **Responsibility**:
-  - `find_sites(src, allowed_lines)` parses `src`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
+  - `find_sites(src, lines=None)` parses `src`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), skips lines containing `# pragma: no mutate`, and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
   - `make_mutant(src, site)` parses a fresh `ast.parse(src)` per site, mutates the node at `site.idx` (or replaces it via `_replace_node`), unparses with `ast.unparse(tree)`, and validates with `compile(mut_src, "<mutant>", "exec")` (returning `None` on `SyntaxError` or `ValueError`).
 
 ## 6. Coverage collection & baseline validation (`mutasnap/coverage.py`)
 
 - **Input**: `root`, `tests_dir`, `src`.
 - **Output**: `(line_map, import_time, duration)`.
-- **Responsibility**: Prepends `root`, `os.path.join(root, src)` (if `src != "."`), and `tests_dir` (if `tests_dir/__init__.py` is absent) to `sys.path`; saves `old_trace = sys.gettrace()` and `old_thread` independently; runs `unittest.TestLoader().discover(...)` under `sys.settrace(trace)` and `threading.settrace(trace)` using `CovResult` (`startTest`/`stopTest`); in `finally:`, independently restores `threading.settrace(old_thread)` and `sys.settrace(old_trace)`, restores `sys.path`, and pops newly imported modules (`set(sys.modules) - old_mods`, leaving pre-existing modules intact).
-- **Failure cases**: Missing `tests_dir`, 0 tests discovered, or failing baseline raises `RuntimeError` -> exit `2`.
+- **Responsibility**: Prepends `root`, `os.path.join(root, src)` (if `src != "."`), and `tests_dir` (if `tests_dir/__init__.py` is absent) to `sys.path`; saves `old_trace = sys.gettrace()` and `old_thread` independently; caches `os.path.realpath` via `functools.lru_cache(None)` in `trace`; runs `unittest.TestLoader().discover(...)` under `sys.settrace(trace)` and `threading.settrace(trace)` using `CovResult` (`startTest`/`stopTest`); in `finally:`, independently restores `threading.settrace(old_thread)` and `sys.settrace(old_trace)`, restores `sys.path`, and pops newly imported modules (`set(sys.modules) - old_mods`, leaving pre-existing modules intact).
+- **Failure cases**: Missing `tests_dir`, 0 tests discovered, or failing baseline raises `RuntimeError` (including the last error/failure line or `"unexpected success"`) -> exit `2`.
 
 ## 7. Control run, lazy runner & parallel workers (`mutasnap/runner.py`)
 

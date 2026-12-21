@@ -131,6 +131,25 @@ class TestScope(unittest.TestCase):
                 changed_lines(tmp, "--output=" + os.path.join(tmp, "pwned"), ".")
             self.assertFalse(os.path.exists(os.path.join(tmp, "pwned")))
 
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_changed_lines_skips_skip_dirs_and_root_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in ("build", "pkg/build", ".venv", "src"):
+                os.makedirs(os.path.join(tmp, d))
+            files = ["build/gen.py", "pkg/build/kept.py", ".venv/dep.py", "src/app.py"]
+            for rel in files:
+                with open(os.path.join(tmp, rel), "w") as f:
+                    f.write("x = 1\n")
+            for c in [["git", "init"], ["git", "config", "user.email", "a@b.c"], ["git", "config", "user.name", "T"], ["git", "add", "."], ["git", "commit", "-m", "init"]]:
+                subprocess.run(c, cwd=tmp, check=True, capture_output=True)
+            for rel in files:
+                with open(os.path.join(tmp, rel), "w") as f:
+                    f.write("x = 2\n")
+            self.assertEqual(
+                changed_lines(tmp, "HEAD", "."),
+                {os.path.normpath("pkg/build/kept.py"): {1}, os.path.normpath("src/app.py"): {1}},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

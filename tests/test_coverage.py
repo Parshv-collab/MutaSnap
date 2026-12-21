@@ -46,7 +46,22 @@ class TestCoverage(unittest.TestCase):
                 )
             with self.assertRaises(RuntimeError) as ctx:
                 build_coverage(tmp, "tests")
-            self.assertIn("Baseline", str(ctx.exception))
+            self.assertIn("AssertionError: boom", str(ctx.exception))
+
+    def test_unexpected_success_baseline_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_unexp.py"), "w") as f:
+                f.write(
+                    "import unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    @unittest.expectedFailure\n"
+                    "    def test_pass(self):\n"
+                    "        self.assertTrue(True)\n"
+                )
+            with self.assertRaises(RuntimeError) as ctx:
+                build_coverage(tmp, "tests")
+            self.assertIn("unexpected success", str(ctx.exception))
 
     def test_missing_tests_dir_raises(self):
         with tempfile.TemporaryDirectory() as tmp:

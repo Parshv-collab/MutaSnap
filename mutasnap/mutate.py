@@ -59,18 +59,18 @@ def _site_specs(n):
     return []
 
 
-def find_sites(src, allowed_lines):
+def find_sites(src, lines=None):
     """Return list of Site(idx, kind, arg, lineno, orig) for mutable AST sites."""
     tree = ast.parse(src)
-    skip, sites = _skip_ids(tree), []
+    skip, out, off = _skip_ids(tree), [], {i + 1 for i, x in enumerate(src.splitlines()) if "# pragma: no mutate" in x}
     for idx, node in enumerate(ast.walk(tree)):
         ln = getattr(node, "lineno", None)
-        if ln is not None and id(node) not in skip and (allowed_lines is None or ln in allowed_lines):
+        if ln is not None and id(node) not in skip and ln not in off and (lines is None or ln in lines):
             for kind, arg in _site_specs(node):
                 # Record original line number and source text before ast.unparse reformats the file.
                 seg = ast.get_source_segment(src, node.test if kind == "neg_test" else node)
-                sites.append(Site(idx, kind, arg, ln, " ".join((seg or "").split())))
-    return sites
+                out.append(Site(idx, kind, arg, ln, " ".join((seg or "").split())))
+    return out
 
 
 def make_mutant(src, site):
@@ -95,8 +95,7 @@ def make_mutant(src, site):
     else:
         node = _replace_node(tree, node, ast.Pass())
     try:
-        mut_src = ast.unparse(tree)
-        compile(mut_src, "<mutant>", "exec")
+        compile(mut_src := ast.unparse(tree), "<mutant>", "exec")
     except (SyntaxError, ValueError):
         return None
     return mut_src, " ".join(ast.unparse(node).split())

@@ -7,11 +7,11 @@
 [![CI](https://github.com/Parshv-collab/MutaSnap/actions/workflows/ci.yml/badge.svg)](https://github.com/Parshv-collab/MutaSnap/actions/workflows/ci.yml)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Stdlib Only](https://img.shields.io/badge/dependencies-stdlib--only-brightgreen)
-![Production LOC](https://img.shields.io/badge/production%20LOC-300%20%2F%20300-informational)
-![Unit Tests](https://img.shields.io/badge/unit%20tests-36%20passing-success)
+![Production LOC](https://img.shields.io/badge/production%20LOC-299%20%2F%20300-informational)
+![Unit Tests](https://img.shields.io/badge/unit%20tests-39%20passing-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **300 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
+MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **299 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
 
 In seconds, MutaSnap shows which of the lines you just changed no test would notice—and the exact change that slipped through.
 
@@ -148,30 +148,30 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 
 ---
 
-## Real-World Validation
+## In-Repo Validation Projects
 
-MutaSnap is validated against two standalone, reproducible Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 36-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 36 unit tests).
+MutaSnap is validated against two standalone, author-written Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 39-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 39 unit tests).
 
 ### 1. Single-File Project: [`tests/real_world/order_ledger/`](tests/real_world/order_ledger/)
 A 130-LOC order and inventory ledger (`order_ledger.py`, 6 `unittest` tests) that checks stock during confirmation and decrements it then, with customer tiers, promo codes, shipping thresholds, tax, cancellations, and two intentionally untested reporting methods.
 
-| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
-|---|---|---|---|---|
-| Full file (`--all --jobs 4`) | 132 | **72.0%** | **33.3%** | `44 / 51 / 0 / 30 / 7` |
-| 2-line diff (covered + uncovered, `--jobs 2`) | 7 | **14.3%** | **14.3%** | `1 / 0 / 0 / 2 / 4` |
-| Boundary diff: **before** adding boundary test | 4 | **75.0%** | **75.0%** | `3 / 0 / 0 / 1 / 0` |
-| Boundary diff: **after** adding boundary test | 4 | **100.0%** | **100.0%** | `4 / 0 / 0 / 0 / 0` |
+| Scenario | Time | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
+|---|---|---|---|---|---|
+| Full file (`--all --jobs 4`) | ~3.7s | 132 | **72.0%** | **33.3%** | `44 / 51 / 0 / 30 / 7` |
+| 2-line diff (covered + uncovered, `--jobs 2`) | **0.48s** | 7 | **14.3%** | **14.3%** | `1 / 0 / 0 / 2 / 4` |
+| Boundary diff: **before** adding boundary test | <1s | 4 | **75.0%** | **75.0%** | `3 / 0 / 0 / 1 / 0` |
+| Boundary diff: **after** adding boundary test | <1s | 4 | **100.0%** | **100.0%** | `4 / 0 / 0 / 0 / 0` |
 
 **Weak-to-strong demonstration (75.0% → 100.0%):** Changing the gold-tier discount threshold to `subtotal >= 40.0` left one surviving mutant (`subtotal >= 40.0 -> subtotal > 40.0`) because existing tests never hit `subtotal == 40.0`. Adding a single boundary test for `40.0` raised both the combined and assertion-only scores from **75.0%** to **100.0%**.
 
 ### 2. Multi-File `src/` Project: [`tests/real_world/workflow_tracker/`](tests/real_world/workflow_tracker/)
 A 202-LOC task-board application across 6 modules (`src/workflow_tracker/{__init__.py, models.py, utils.py, rules.py, service.py, report.py}`, 10 `unittest` tests).
 
-| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
-|---|---|---|---|---|
-| Full project (`--all --src src --jobs 4`) | 166 | **78.9%** | **48.2%** | `80 / 51 / 0 / 23 / 12` |
-| Single-module diff (`rules.py`) | 3 | **33.3%** | **33.3%** | `1 / 0 / 0 / 2 / 0` |
-| Multi-module diff (4 files, `--jobs 2`) | 16 | **43.8%** | **37.5%** | `6 / 1 / 0 / 3 / 6` |
+| Scenario | Time | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
+|---|---|---|---|---|---|
+| Full project (`--all --src src --jobs 4`) | ~3.8s | 166 | **78.9%** | **48.2%** | `80 / 51 / 0 / 23 / 12` |
+| Single-module diff (`rules.py`) | **0.52s** | 3 | **33.3%** | **33.3%** | `1 / 0 / 0 / 2 / 0` |
+| Multi-module diff (4 files, `--jobs 2`) | <1s | 16 | **43.8%** | **37.5%** | `6 / 1 / 0 / 3 / 6` |
 
 The 4-file diff (`__init__.py`, `utils.py`, `service.py`, `report.py`) verifies import-time `[tests: all]` attribution alongside per-test selection and `uncovered` reporting in one run.
 
@@ -182,9 +182,9 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 
 ## Engineering Credibility & Verification
 
-- **Production LOC budget:** `python3 sprint_count.py` → **300 / 300** counted lines (`0` lines over 120 characters).
+- **Production LOC budget:** `python3 sprint_count.py` → **299 / 300** counted lines (`0` lines over 120 characters).
 - **Zero external dependencies:** Python standard library only (`ast`, `unittest`, `sys.settrace`, `threading.settrace`, `subprocess`, `concurrent.futures`).
-- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **36 / 36** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu.
+- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **39 / 39** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu.
 - **AI transparency:** Development and review assistance is documented in [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 
 ---
@@ -193,17 +193,18 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 
 - **NOT a sandbox:** Mutants run locally with your user permissions. Only run MutaSnap on trusted codebases.
 - **`unittest` only:** `pytest` is not supported.
-- **Equivalent mutants:** MutaSnap cannot automatically separate equivalent mutants from real test gaps.
+- **Equivalent mutants:** MutaSnap cannot automatically separate equivalent mutants from real test gaps; add `# pragma: no mutate` on a line to suppress noisy mutants (such as logging calls).
 - **Subprocesses are not traced:** `sys.settrace` and `threading.settrace` trace threads in the current Python process, not child `subprocess` calls.
 - **Multi-line constant folding:** CPython compiles multi-line constant tuples/lists onto the first line, so inner constant lines can appear as `uncovered`.
 - **Shared external state:** `--jobs N` isolates files per worker directory, not external databases, ports, or fixed `/tmp` paths.
-- **Timeouts & scaling:** Timeouts (`max(5.0, 3.0 * baseline_duration)`) are classified as `timeout` (counted in the combined detection score, **not** assertion-only) and terminate the direct child process (not detached grandchildren). Detail output is capped at 20 lines; use `--max-mutants` on large `--all` runs.
+- **Order-dependent tests (subset runs):** Mutant runs execute only the covering test IDs (`-f <ids>`), whereas the control run executes the full suite (`ALL`). Tests that rely on side effects from earlier tests can fail when run in isolation and register as `crashed`.
+- **Timeouts & scaling:** Timeouts (`max(5.0, 3.0 * baseline_duration)`) are classified as `timeout` (counted in the combined detection score, **not** assertion-only) and terminate the direct child process (not detached grandchildren). Detail output is capped at 20 lines (if 20+ survivors exist, the `Uncovered` detail list is omitted while its count remains in `Breakdown`); use `--max-mutants` on large `--all` runs.
 
 ---
 
 ## Documentation
 
-- [TESTING.md](TESTING.md) — reproducing the 36 unit tests and `tests/real_world/` runs
+- [TESTING.md](TESTING.md) — reproducing the 39 unit tests and `tests/real_world/` runs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — stage-by-stage technical architecture
 - [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line engineering walkthrough
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference and exclusions

@@ -1,6 +1,6 @@
 # Mutation Operators Reference
 
-Every operator in MutaSnap operates on the Python `ast` in `mutasnap/mutate.py`. Only one site is mutated per mutant, and every mutated tree is validated with `compile()` before execution.
+Every operator in MutaSnap operates on the Python `ast` in `mutasnap/mutate.py`. Only one site is mutated per mutant, lines containing `# pragma: no mutate` are skipped, and every mutated tree is validated with `compile()` before execution.
 
 ## 1. Comparison swaps (`cmp`)
 - **Original → Mutated**: `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `in`↔`not in`, `is`↔`is not`.

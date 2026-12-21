@@ -1,4 +1,5 @@
 """Per-test and import-time coverage mapping via sys.settrace."""
+from functools import lru_cache
 import os
 import sys
 import threading
@@ -18,12 +19,12 @@ def build_coverage(root, tests_dir="tests", src="."):
     # Include src so src/ layouts resolve against the project rather than an editable install;
     # include tests_dir when it lacks __init__.py so discover() can import test modules.
     sys.path[:0] = [root] + ([os.path.join(root, src)] if src != "." else []) + ([] if has_pkg else [tdir])
-    line_map, imp, cur = {}, set(), [None]
+    line_map, imp, cur, rp = {}, set(), [None], lru_cache(None)(os.path.realpath)
 
     def trace(frame, event, arg):
         fn = frame.f_code.co_filename
         # Skip synthetic frames (<string>) and files outside the project root.
-        if fn.startswith("<") or not (afn := os.path.realpath(fn)).startswith(root + os.sep):
+        if fn.startswith("<") or not (afn := rp(fn)).startswith(root + os.sep):
             return None
         if event == "line":
             key = (os.path.normpath(os.path.relpath(afn, root)), frame.f_lineno)
@@ -47,8 +48,7 @@ def build_coverage(root, tests_dir="tests", src="."):
         suite = unittest.TestLoader().discover(tdir, top_level_dir=root if has_pkg else None)
         if suite.countTestCases() == 0:
             raise RuntimeError("No tests found.")
-        res = CovResult()
-        suite.run(res)
+        res = suite.run(CovResult())
     finally:
         # Restore outer tracers independently so nested runs do not overwrite caller hooks.
         threading.settrace(old_thread)
@@ -58,5 +58,6 @@ def build_coverage(root, tests_dir="tests", src="."):
         for m in set(sys.modules) - old_mods:
             sys.modules.pop(m, None)
     if not res.wasSuccessful():
-        raise RuntimeError("Baseline test suite failed.")
+        msg = e[0][1].strip().splitlines()[-1] if (e := res.errors + res.failures) else "unexpected success"
+        raise RuntimeError(f"Baseline test suite failed: {msg}")
     return {k: sorted(v) for k, v in line_map.items()}, imp, time.monotonic() - t0
