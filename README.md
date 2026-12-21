@@ -1,28 +1,94 @@
 # MutaSnap
 
-> "MutaSnap shows which of the lines you just changed no test would notice, and the exact change that slipped through."
+> "In seconds, MutaSnap shows which of the lines you just changed no test would notice, and the exact change that slipped through."
 
-## 1. Project introduction
+## What is MutaSnap?
 
-MutaSnap is a standalone **differential mutation testing** tool for Python `unittest` projects, built with a Python standard-library-only runtime.
+MutaSnap is a **differential mutation testing** tool for Python projects that use Python's built-in `unittest` framework. It runs using only the Python standard library (no third-party packages required).
 
-When you edit a Python file and your test suite passes, tests may still execute your modified lines without asserting anything sensitive to their behaviour. MutaSnap reads `git diff` to locate only your changed lines, plants one small synthetic bug (a **mutant**) at a time on those lines, runs only the `unittest` cases that cover each line (falling back to the full suite for import-time lines, shown as `[tests: all]`), and reports every change that slipped through.
+In plain terms: after you edit Python code and your test suite passes, MutaSnap checks whether your tests would actually notice if a small bug were introduced on the lines you just changed.
 
-**Comparison with existing tools**: Diff-scoped mutation testing is an established idea (Google published on diff-based mutation testing, and tools such as Stryker and PIT offer incremental modes). In Python, mature tools like `mutmut` and `cosmic-ray` target full-suite mutation testing and require external dependencies and configuration; MutaSnap trades broad configurability for a zero-dependency stdlib runtime, default `git diff` scoping, per-test `sys.settrace` selection, assertion-vs-crash kill attribution, and counting uncovered mutants in the score.
+---
 
-## 2. Why not just run tests or use coverage?
+## Why would you need it? (Tests vs. Coverage vs. Mutation Testing)
 
-- **Passing tests** only prove that your code ran without failing on the inputs you wrote; they do not establish that your assertions would notice a regression.
-- **Line coverage** only shows that a line executed, not that any assertion checked its output or side effects.
-- **Mutation testing** checks whether your tests detect controlled behavioural changes (such as flipping `>=` to `>` or `+=` to `-=`).
-- **Differential scope** focuses MutaSnap's default run on recently modified lines from `git diff`, keeping feedback fast on typical diffs.
+When you make a change and run your tests, a green test run can give false confidence:
 
-## 3. Installation
+1. **Passing tests** only show that your code did not fail on the inputs you happened to test. They do not prove that your assertions check the details of your new logic.
+2. **Code coverage** (measuring which lines ran) only shows that Python *executed* a line. A test can run a function, ignore its return value or check only `result > 0`, and still get 100% line coverage.
+3. **Mutation testing** goes one step further: it intentionally injects one tiny, controlled bug (called a **mutant**) into your code at a time—such as changing `>=` to `>`, `+` to `-`, or `True` to `False`—and re-runs your tests to see if any test fails.
+4. **Differential mutation testing** (what MutaSnap does by default) only mutates the lines you recently changed in `git diff`. Instead of spending minutes mutating an entire codebase, you get fast feedback on your current edit.
 
-MutaSnap's runtime requires only the Python standard library (`>= 3.9`, because it uses `ast.unparse`).
+*Prior art note:* Diff-scoped mutation testing is an established industry technique (documented by Google, and available as incremental modes in tools like Stryker and PIT). In Python, tools such as `mutmut` and `cosmic-ray` focus on full-project mutation testing and require external dependencies. MutaSnap is built as a zero-dependency, standard-library tool designed around `git diff`, per-test line selection, and separate reporting for assertion failures vs. runtime crashes.
 
-- **Prerequisites**: Python `3.9+` (tested locally on **3.11.17** and **3.14.4**; CI matrix in `.github/workflows/ci.yml` targets `3.9`–`3.14`), `git` (for differential mode; `--all` works without `git`), and a `unittest` test suite.
-- **Option A — Install locally as a CLI command** (via `pyproject.toml`):
+---
+
+## What happens when you run MutaSnap?
+
+When you run `mutasnap` (or `python3 -m mutasnap`), it executes five steps:
+
+1. **Find changed lines**: Runs `git diff` against a base commit (default: `HEAD`) to find added or modified lines in non-test `.py` files (or scans all non-test `.py` files if you pass `--all`).
+2. **Run your baseline tests with tracing**: Runs your `unittest` suite once while Python's built-in `sys.settrace` and `threading.settrace` hooks record which specific tests execute each `(file, line)`. If your baseline tests fail, MutaSnap stops immediately with exit code `2`.
+3. **Generate small bugs (mutants)**: Uses Python's `ast` (Abstract Syntax Tree) module to create one small change per site on the scoped lines, and verifies each mutant compiles cleanly with `compile()`.
+4. **Run only the relevant tests in isolated copies**: Copies your project into temporary directories (your original files are never modified), runs a quick unmutated control check, and then tests each mutant using only the tests that actually touched that line. (Lines executed at module import time trigger the full test suite, shown as `[tests: all]`.)
+5. **Print the report and score**: Summarizes how many mutants were caught, how many slipped through, and which lines had no tests at all.
+
+---
+
+## Understanding the statuses and scores
+
+Every valid mutant ends in one of four statuses:
+
+- **Killed (`assert`)**: A covering test failed with an `AssertionError` (or timed out after `max(5.0, 3.0 * baseline_duration)` seconds). This is the strongest signal that your tests actively check the behavior. *(Note: mutating a production `assert` statement also raises `AssertionError` and counts here.)*
+- **Crashed (`crash`)**: A covering test failed with a runtime error other than `AssertionError` (for example, `NameError` or `TypeError` after deleting a variable assignment). Your tests caught the breakage indirectly, even if they didn't assert the exact value.
+- **Survived**: At least one test executed the mutated line, and **every selected test passed**. This points to a gap in your test assertions—or an **equivalent mutant** (a syntax change that happens to behave identically for all inputs, such as `x > 0` vs `x >= 0` when `x` is only ever `1` or `-1`).
+- **Uncovered**: No test executed that line during the baseline run, so MutaSnap skipped running tests for it.
+
+### Total score vs. assertion-only score
+
+MutaSnap prints two percentages (both rounded to 1 decimal place with `round(..., 1)`):
+
+```text
+Total score          = (assert_killed + crash_killed) / (assert_killed + crash_killed + survived + uncovered)
+Assertion-only score = assert_killed / (assert_killed + crash_killed + survived + uncovered)
+```
+
+- **Total score** measures all mutants that caused a test failure (assertions + crashes). If you pass `--min-score`, MutaSnap compares this total score against your threshold.
+- **Assertion-only score** shows the stricter percentage caught specifically by test assertions (or timeouts). Showing both side by side prevents runtime crashes from hiding weak assertions.
+
+If every generated mutant fails `compile()`, the score is `0.0%` (never `100.0%`) and the number of dropped mutants is shown.
+
+---
+
+## What does a normal report look like?
+
+Here is an actual MutaSnap report from a 1-line change in the included [`tests/real_world/workflow_tracker/`](tests/real_world/workflow_tracker/) project (`delta <= 2:` changed to `delta <= 3:` in `rules.py`):
+
+```text
+MutaSnap: 1 files, 3 mutants, 1 workers
+Score: 33.3% (33.3% assertion-only)
+Breakdown: 1 assert, 0 crash, 2 survived, 0 uncovered
+
+Survived (covered, but no test noticed; some may be equivalent):
+  src/workflow_tracker/rules.py:39  delta <= 3  ->  delta < 3  [tests: 2 (test_report.TestReport.test_summary_and_format_board_text, test_rules.TestRules.test_compute_urgency_score)]
+  src/workflow_tracker/rules.py:39  3  ->  4  [tests: 2 (test_report.TestReport.test_summary_and_format_board_text, test_rules.TestRules.test_compute_urgency_score)]
+```
+
+How to read this:
+- **Summary**: 1 file was in scope, 3 mutants were tested using 1 worker.
+- **Scores**: 1 of 3 mutants was caught by an assertion (`33.3%`).
+- **Survivors**: Each surviving line shows `file:line`, `original -> mutated`, and `[tests: N (...)]` naming the tests that executed that line—telling you *which* test file needs a boundary assertion for `delta == 3`.
+
+---
+
+## Installation and setup
+
+### Prerequisites
+- **Python 3.9 or newer** (uses `ast.unparse`; verified locally on **Python 3.11.17** and **Python 3.14.4**, with CI configured for Python `3.9`–`3.14`).
+- **Git** (required for default diff mode; `--all` works without Git).
+- A Python project using **`unittest`** for tests.
+
+### Option A: Install locally as a CLI command
 
 ```bash
 git clone https://github.com/Parshv-collab/MutaSnap.git
@@ -31,229 +97,132 @@ pip install -e .
 mutasnap --help
 ```
 
-- **Option B — Run directly without installing**:
+### Option B: Run directly without installing
 
 ```bash
 PYTHONPATH=/path/to/MutaSnap python3 -m mutasnap --help
 ```
 
-## 4. Quick start
+---
 
-1. Enter a Python `unittest` project (with `src/` or flat layout):
+## Using MutaSnap on your own Python project
 
-```bash
-cd your-project
-```
+1. **Navigate to your project root**:
+   ```bash
+   cd your-project
+   ```
+2. **Make sure your `unittest` suite passes**:
+   ```bash
+   python3 -m unittest discover -s tests
+   ```
+3. **Run MutaSnap on your uncommitted changes**:
+   ```bash
+   mutasnap
+   ```
+   *(If you created brand-new files that aren't committed yet, run `git add -N <file>` so `git diff` includes them.)*
+4. **Or run against a branch base / `src/` layout / whole project**:
+   ```bash
+   # Compare your branch against main:
+   mutasnap --base $(git merge-base main HEAD)
 
-2. Run your baseline test suite:
+   # For src/ layouts (like tests/real_world/workflow_tracker):
+   mutasnap --src src --jobs 4
 
-```bash
-python3 -m unittest discover -s tests
-```
+   # Mutate all non-test Python files instead of only changed lines:
+   mutasnap --all --jobs 4
+   ```
 
-3. Run MutaSnap on your uncommitted changes (or against a branch merge-base):
+---
 
-```bash
-mutasnap
-# or diff against the merge-base with main so only your branch's changes are mutated:
-mutasnap --base $(git merge-base main HEAD)
-```
-
-4. Read the report:
-   - **Killed**: broken down into `assert` vs `crash` (heuristic checking `AssertionError` in `stderr`; note that mutating a production `assert` statement also raises `AssertionError` and is counted under `assert`), alongside an explicit `assertion-only` percentage.
-   - **Survived**: a test ran the mutated line and passed — lists the covering test IDs (`[tests: N (id1, id2)]`) so you know exactly which test needs an assertion.
-   - **Uncovered**: no test executed that line on the main thread during baseline coverage.
-
-## 5. CLI reference
+## Command-line options
 
 ```text
 python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
                     [--jobs N] [--min-score PCT] [--max-mutants N]
 ```
 
-| Option | Default | Accepted values | Purpose & error behaviour |
-|---|---|---|---|
-| `--src DIR` | `.` | Existing directory relative to CWD | Restricts mutated files to `DIR` and adds `DIR` to `sys.path`/`PYTHONPATH` (supports `src/` layouts). Nonexistent `DIR` prints an error to `stderr` and exits `2`. |
-| `--tests DIR` | `tests` | Directory relative to CWD | Directory passed to `unittest` discovery. Missing directory or zero discovered tests exits `2`. |
-| `--base REF` | `HEAD` | Valid Git ref (`HEAD`, SHA, `$(git merge-base main HEAD)`) | Ref passed to `git diff -U0 --relative <base>`. Missing `git`, non-Git dir (without `--all`), or invalid ref exits `2`. |
-| `--all` | `False` | Flag (`store_true`) | Mutates all non-test `.py` files under `--src` instead of only `git diff` lines. |
-| `--jobs N` | `1` | Integer `>= 1` | Number of parallel worker threads, each with its own temporary project copy. `< 1` exits `2`. |
-| `--min-score PCT` | `None` | Float (e.g. `80`, `75.5`) | Exit `1` if the displayed mutation score is strictly below `PCT`. |
-| `--max-mutants N` | `None` | Integer `>= 1` | Stride-samples `N` sites evenly across files before mutant generation. `< 1` exits `2`. |
+| Option | Default | What it does |
+|---|---|---|
+| `--src DIR` | `.` | Restricts mutated files to `DIR` and adds `DIR` to `sys.path`/`PYTHONPATH` (supports `src/` layouts). Must exist inside the project root (otherwise exits `2`). |
+| `--tests DIR` | `tests` | Directory passed to `unittest` discovery. Missing directory or zero discovered tests exits `2`. |
+| `--base REF` | `HEAD` | Git ref passed to `git diff -U0 --relative <base> --`. Missing `git`, non-Git dir (without `--all`), or invalid ref exits `2`. |
+| `--all` | `False` | Mutates all non-test `.py` files under `--src` instead of only `git diff` lines. |
+| `--jobs N` | `1` | Number of parallel worker threads, each with its own temporary copy of your project. Must be `>= 1`. |
+| `--min-score PCT` | `None` | Exits with code `1` if the total mutation score is strictly below `PCT` (useful as a CI gate). |
+| `--max-mutants N` | `None` | Evenly samples at most `N` mutant sites across all scoped files before running tests. Must be `>= 1`. |
 
-**Exit codes**:
-- `0`: Completed with `score >= --min-score` (or no `--min-score`), or no mutable sites in scope.
-- `1`: Mutation score is strictly below `--min-score`.
-- `2`: Usage error, invalid `--jobs`/`--max-mutants`/nonexistent `--src`, missing `git`, invalid Git repo/ref, missing `--tests`, zero tests, failing baseline, failed control run, or `SyntaxError`/`UnicodeDecodeError` in a scoped source file.
+### Exit codes
+- **`0`**: Finished normally and met `--min-score` (if set), or no mutable lines were in scope.
+- **`1`**: Mutation score was strictly below `--min-score`.
+- **`2`**: Invalid arguments, nonexistent `--src`/`--tests`, missing `git`, invalid Git repo/ref, zero tests found, failing baseline tests, failed control run, or a `SyntaxError`/`UnicodeDecodeError` in a scoped file.
 
-**CI annotations**: When `GITHUB_ACTIONS` is set in the environment, MutaSnap emits `::warning file=...,line=...::mutant survived: ...` lines for up to 20 survivors.
+When `GITHUB_ACTIONS` is set in the environment, MutaSnap also prints `::warning file=...,line=...::mutant survived: ...` annotations for up to 20 survivors.
 
-## 6. How the mutation score works
+---
 
-Every kept mutant receives one of four statuses:
+## Mutation operators
 
-- **Killed (`assert`)**: a covering test failed with `AssertionError` in `stderr` (or timed out at `max(5.0, 3.0 * baseline_duration)` seconds). *Note: mutating a production `assert` statement also raises `AssertionError`, so it registers as an assertion kill.*
-- **Crashed (`crash`)**: a covering test exited non-zero without `AssertionError` in `stderr` (for example, `NameError` or `TypeError` after deleting an assignment). *Note: checking `b"AssertionError"` in `stderr` is a heuristic.*
-- **Survived**: the line was covered, all selected tests passed.
-- **Uncovered**: no test executed that line during baseline coverage (not executed; reported separately).
+MutaSnap mutates one AST node per mutant and never mutates docstrings, string literals, type annotations, `if __name__ == "__main__":` blocks, or test files (`test/`, `tests/`, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`).
 
-Both the combined score and the assertion-only score are displayed (rounded once with `round(..., 1)` so the displayed score and `--min-score` always agree):
+| Category | Mutation | Example |
+|---|---|---|
+| Comparisons | `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `in`↔`not in`, `is`↔`is not` | `qty >= 10` → `qty > 10` |
+| Arithmetic & augmented assign | `+`↔`-`, `*`↔`/`, `+=`↔`-=`, `*=`↔`/=`, `//`→`/`, `%`→`*`, `**`→`*` | `total - discount` → `total + discount` |
+| Boolean logic | `and`↔`or`, remove `not` | `not ok` → `ok` |
+| Conditional negation | `if`/`while`/ternary/`assert` test → `not <test>` | `if ok:` → `if not ok:` |
+| Integer constants | `0`↔`1`, other `int` `v` → `v + 1` (excludes `bool`) | `5` → `6` |
+| Boolean constants | `True`↔`False` | `return False` → `return True` |
+| Return values | `return <expr>` → `return None` (skips `return None` / bare `return`) | `return order` → `return None` |
+| Statement deletion | `Assign`, `AugAssign`, or `Expr(Call)` → `pass` | `rate = 0.30` → `pass` |
 
-```text
-score          = round(100.0 * (assert_killed + crash_killed) / total, 1)
-assertion-only = round(100.0 * assert_killed / total, 1)
-```
+See [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) for examples and exclusions.
 
-If all generated mutants fail `compile()`, `score` is `0.0%` (never `100.0%`) and the dropped count is printed.
+---
 
-## 7. Mutation operators
+## Real-world validation examples
 
-MutaSnap mutates AST nodes (`mutasnap/mutate.py`; see [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md)):
+The repository includes two substantial, independently runnable projects in [`tests/real_world/`](tests/real_world/) to validate MutaSnap on realistic single-file and multi-file codebases:
 
-- **Comparison swaps**: `<`↔`<=`, `>`↔`>=`, `==`↔`!=`, `in`↔`not in`, `is`↔`is not`.
-- **Arithmetic & augmented-assignment swaps**: `+`↔`-`, `*`↔`/` (and `+=`↔`-=`, `*=`↔`/=`), `//`→`/`, `%`→`*`, `**`→`*`.
-- **Boolean swaps**: `and`↔`or`.
-- **Negation removal**: `not x` → `x`.
-- **Conditional negation**: `if`/`while`/ternary `if ... else ...`/`assert` test → `not <test>` (skipped if already `not ...`).
-- **Constants**: `0`↔`1`, other `int` `v` → `v + 1` (excludes `bool`), `True`↔`False`.
-- **Return-to-None**: `return expr` → `return None` (skipped if bare `return` or `return None`).
-- **Statement deletion**: `Assign`, `AugAssign`, or call-expression `Expr(Call)` → `pass`.
+1. **Single-file project — [`tests/real_world/order_ledger/`](tests/real_world/order_ledger/)** (`order_ledger.py`, 6 `unittest` tests)
+   - Stateful order & inventory ledger with stock reservations, customer tiers, promo codes, shipping thresholds, tax calculation, and cancellations (`low_stock_skus` and `summary_report` left untested to exercise uncovered reporting).
+   - **Full-file (`--all --jobs 4`)**: `1 files, 132 mutants` → `Score: 72.0% (33.3% assertion-only)` (`44 assert, 51 crash, 30 survived, 7 uncovered`).
+   - **Diff mode (multi-change: covered + uncovered line, `--jobs 2`)**: `1 files, 7 mutants` → `Score: 14.3% (14.3% assertion-only)` (`1 assert, 0 crash, 2 survived, 4 uncovered`).
+   - **Diff mode (before vs. after adding a boundary assertion)**: `75.0%` (`3 assert, 1 survived`) → `100.0%` (`4 assert, 0 survived`).
 
-Docstrings, string constants, type annotations, `if __name__ == "__main__":` blocks, and test files (`test/`, `tests/`, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`) are never mutated.
+2. **Multi-file `src/` project — [`tests/real_world/workflow_tracker/`](tests/real_world/workflow_tracker/)** (`src/workflow_tracker/` across 6 modules, 10 `unittest` tests)
+   - Task-board tracker with `models.py`, `utils.py`, `rules.py`, `service.py`, `report.py`, and import-time constants in `__init__.py` (`overdue_ids` in `report.py` left untested).
+   - **Full-project (`--all --src src --jobs 4`)**: `6 files, 166 mutants` → `Score: 78.9% (48.2% assertion-only)` (`80 assert, 51 crash, 23 survived, 12 uncovered`).
+   - **Single-module diff (`rules.py`)**: `1 files, 3 mutants` → `Score: 33.3% (33.3% assertion-only)` (`1 assert, 0 crash, 2 survived, 0 uncovered`).
+   - **Multi-module diff (`__init__.py`, `utils.py`, `service.py`, `report.py`, `--jobs 2`)**: `4 files, 16 mutants` → `Score: 43.8% (37.5% assertion-only)` (`6 assert, 1 crash, 3 survived, 6 uncovered`), demonstrating `[tests: all]` for import-time edits, per-test selection for function edits, and `uncovered` reporting for untested functions.
 
-## 8. Worked example
+You can also run MutaSnap on itself (`python3 -m mutasnap --all --src mutasnap --jobs 4`), which measured `6 files, 418 mutants` → `Score: 80.4% (39.7% assertion-only)` (`166 assert, 170 crash, 59 survived, 23 uncovered`).
 
-The demo project in [`tests/demo/`](tests/demo/pricing.py) has `pricing.py` (`total_price` and an untested `loyalty_bonus` function) plus `test_weak.py` and `test_strong.py`.
+See [TESTING.md](TESTING.md) for exact commands to reproduce all unit tests and real-world runs.
 
-### Default Git-diff workflow (1 changed line)
+---
 
-Editing line 3 (`if qty >= 10:` → `if qty >= 5:`) and running `python3 -m mutasnap` (0.43s):
-
-```text
-MutaSnap: 1 files, 3 mutants, 1 workers
-Score: 0.0% (0.0% assertion-only)
-Breakdown: 0 assert, 0 crash, 3 survived, 0 uncovered
-
-Survived (covered, but no test noticed; some may be equivalent):
-  pricing.py:3  qty >= 5  ->  not qty >= 5  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:3  qty >= 5  ->  qty > 5  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:3  5  ->  6  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-```
-
-### Whole-file (`--all --jobs 2`) weak → +1 assertion → strong
-
-1. **Weak suite** (`test_weak.py`, 0.78s): `Score: 14.3% (4.8% assertion-only)` (`1 assert, 2 crash, 11 survived, 7 uncovered`)
-2. **Add one assertion** (`self.assertEqual(pricing.total_price(100, 10), 900.0)`), rerun (0.76s):
-
-```text
-MutaSnap: 1 files, 21 mutants, 2 workers
-Score: 42.9% (33.3% assertion-only)
-Breakdown: 7 assert, 2 crash, 5 survived, 7 uncovered
-
-Survived (covered, but no test noticed; some may be equivalent):
-  pricing.py:5  discount > 0  ->  not discount > 0  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:5  discount > 0  ->  discount >= 0  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:5  0  ->  1  [tests: 2 (test_pricing.TestPricingWeak.test_basic_order, test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:6  total = total - discount  ->  pass  [tests: 1 (test_pricing.TestPricingWeak.test_bulk_order)]
-  pricing.py:6  total - discount  ->  total + discount  [tests: 1 (test_pricing.TestPricingWeak.test_bulk_order)]
-
-Uncovered (no test runs this line):
-  pricing.py:11  points >= 100  ->  not points >= 100
-  pricing.py:11  points >= 100  ->  points > 100
-  pricing.py:11  100  ->  101
-  pricing.py:12  return points + 10  ->  return None
-  pricing.py:12  points + 10  ->  points - 10
-  pricing.py:12  10  ->  11
-  pricing.py:13  return points  ->  return None
-```
-
-3. **Strong suite** (`test_strong.py`, 0.73s): `Score: 61.9% (57.1% assertion-only)` (`12 assert, 1 crash, 1 survived, 7 uncovered`) — the only covered survivor is the equivalent mutant `pricing.py:5  discount > 0  ->  discount >= 0`.
-
-### Dogfooding: MutaSnap on itself
-
-Running MutaSnap on `mutasnap/` (`python3 -m mutasnap --all --src mutasnap --jobs 4`):
-
-```text
-MutaSnap: 6 files, 418 mutants, 4 workers
-Score: 80.4% (39.7% assertion-only)
-Breakdown: 166 assert, 170 crash, 59 survived, 23 uncovered
-```
-
-The 23 uncovered mutants are in unexecuted branches (such as `if __name__ == "__main__":` / CLI entrypoint glue and rare timeout/error branches), and the 59 survivors include equivalent/boundary mutants (such as `3.0 * dur` timeout margins and `ast.copy_location`).
-
-### External real-world run: `bottlepy/bottle` (373 tests)
-
-On a shallow clone of `bottlepy/bottle` (`bottle.py`, 373 `unittest` tests passing in 0.44s), editing line 1822 (`if len(name) + len(value) > 3800:` → `4000`) and running `python3 -m mutasnap --tests test --jobs 2` completed in **4.78s**:
-
-```text
-MutaSnap: 1 files, 4 mutants, 2 workers
-Score: 50.0% (25.0% assertion-only)
-Breakdown: 1 assert, 1 crash, 2 survived, 0 uncovered
-
-Survived (covered, but no test noticed; some may be equivalent):
-  bottle.py:1822  len(name) + len(value) > 4000  ->  len(name) + len(value) >= 4000  [tests: 18 (test.test_environ.TestRedirect.test_redirect_preserve_cookies, test.test_environ.TestResponse.test_clone_cookie)]
-  bottle.py:1822  4000  ->  4001  [tests: 18 (test.test_environ.TestRedirect.test_redirect_preserve_cookies, test.test_environ.TestResponse.test_clone_cookie)]
-```
-
-### Summary of measured runs (Python 3.14.4)
-
-| Target | Mode | Time | Mutants | Score (Assertion-only) |
-|---|---|---|---|---|
-| `pricing.py` (1 changed line) | `git diff` (`--jobs 1`) | 0.44s | 3 | `0.0%` (`0.0%`) |
-| `pricing.py` + `test_weak.py` | `--all --jobs 2` | 0.78s | 21 | `14.3%` (`4.8%`) |
-| `pricing.py` + `test_weak.py` (+1 assert) | `--all --jobs 2` | 0.76s | 21 | `42.9%` (`33.3%`) |
-| `pricing.py` + `test_strong.py` | `--all --jobs 2` | 0.73s | 21 | `61.9%` (`57.1%`) |
-| `bottlepy/bottle` (line 1822 edit, 373 tests) | `git diff` (`--jobs 2`) | 4.78s | 4 | `50.0%` (`25.0%`) |
-| `mutasnap/` (6 files, 418 mutants) | `--all --jobs 4` | ~1m50s | 418 | `80.4%` (`39.7%`) |
-
-### Verify in 15 seconds
-
-```bash
-python3 sprint_count.py
-python3 -m unittest discover -s tests -v
-```
-
-## 9. Architecture overview
-
-```mermaid
-flowchart LR
-    A["CLI & Guards<br/>(__main__.py)"] --> B["Diff / File Scope<br/>(scope.py)"]
-    B -->|"0 sites"| Z["Print 'No changed lines'<br/>Exit 0"]
-    B -->|"sites"| C["Baseline & settrace Coverage<br/>(coverage.py)"]
-    C -->|"invalid/fail"| E["Exit 2"]
-    C --> D["Control Run + Lazy Worker Pool<br/>(runner.py -> mutate.py)"]
-    D -->|"control fail"| E
-    D --> G["Sorted Report, Score & Exit<br/>(__main__.py)"]
-```
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the stage-by-stage breakdown.
-
-## 10. Limitations and safety
+## Limitations and safety
 
 - **`unittest` only**: `pytest` is not supported.
+- **Runs locally with your permissions (not a sandbox)**: Mutants execute real Python code on your machine. Only run MutaSnap on trusted codebases.
+- **Untracked files**: `git diff` ignores untracked files; run `git add -N <file>` to include new files in diff mode.
 - **Equivalent mutants**: MutaSnap cannot automatically distinguish equivalent mutants from real test gaps.
-- **Line-level AST mutations**: mutations target single-node AST patterns and do not model multi-line or architectural bugs.
-- **Untracked files**: `git diff` ignores untracked files; run `git add -N <file>` to include them in differential mode.
-- **Editable-install shadowing**: although `--src` is prepended to `sys.path` and `PYTHONPATH`, editable installs or site-packages resolution can shadow temporary copies if the project layout relies on non-standard import hooks.
-- **Shared-state risks with parallel workers**: `--jobs N` isolates project files per worker, but tests touching external databases, ports, or fixed `/tmp` paths can interfere.
-- **`sys.settrace` / `threading.settrace` and subprocesses**: `sys.settrace` and `threading.settrace` trace threads in the current Python process during baseline coverage; code executed only in child `subprocess` calls is not attributed to tests.
-- **Multi-line constant folding**: CPython folds multi-line constant tuples (such as `return (\n 10,\n 20,\n)`) into a single bytecode instruction on the first line, so inner constant lines may be reported as `uncovered` even when the expression ran.
-- **Local execution (not a sandbox)**: target code and mutants execute locally with your user permissions.
-- **Timeouts & grandchild processes**: mutants exceeding `max(5.0, 3.0 * baseline_duration)` seconds are classified as `killed`; `subprocess.run(..., timeout=...)` kills the direct child process, not detached grandchild processes.
-- **Nondeterministic tests**: flaky tests can cause inconsistent results across runs.
-- **Scale & report cap**: `make_mutant` re-parses the file AST per executed site (quadratic in file size for full-file `--all` runs; use `--max-mutants` to stride-sample). Detail output shows at most 20 lines (sorted by file and line) with `... and N more`.
+- **Subprocesses are not traced**: `sys.settrace` and `threading.settrace` trace threads in the current Python process, but code executed only inside child `subprocess` calls is not attributed to tests.
+- **Multi-line constant folding**: CPython compiles multi-line constant tuples/lists onto the first line, so inner constant lines can appear as `uncovered`.
+- **Shared external state**: `--jobs N` isolates project files per worker directory, but tests that share external databases, ports, or fixed `/tmp` paths can interfere.
+- **Editable-install shadowing**: `--src` is prepended to `sys.path`/`PYTHONPATH`, but custom import hooks or `.pth` files can still shadow temporary copies.
+- **Timeouts & grandchildren**: Mutants exceeding `max(5.0, 3.0 * baseline_duration)` seconds count as `killed`; `subprocess.run(..., timeout=...)` terminates the direct child process, not detached grandchild processes.
+- **Scale & report cap**: `make_mutant` re-parses the file AST per executed mutant (slower on very large single files in `--all` mode; use `--max-mutants` to sample). Detail lines are capped at 20 (`... and N more`).
 
-## 11. Troubleshooting
+---
 
-See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for diagnostics and remedies.
+## Further documentation
 
-## 12. Further documentation
-
-- [ARCHITECTURE.md](ARCHITECTURE.md) — internal pipeline stages, inputs/outputs, and design decisions
+- [TESTING.md](TESTING.md) — reproducing the 35 unit tests and the real-world `tests/real_world/` validations
+- [ARCHITECTURE.md](ARCHITECTURE.md) — stage-by-stage technical architecture
+- [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — engineer walkthrough of key implementation decisions
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference, examples, and exclusions
-- [COVERAGE_AND_SCORING.md](COVERAGE_AND_SCORING.md) — `sys.settrace` attribution, import-time handling, and score math
-- [TESTING.md](TESTING.md) — verified Python versions, 34-test inventory, and demo reproduction
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common failures and remedies
+- [COVERAGE_AND_SCORING.md](COVERAGE_AND_SCORING.md) — tracing, test selection, and score math
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common errors and fixes
 - [GLOSSARY.md](GLOSSARY.md) — plain-language definitions
-- [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line walkthrough of key implementation decisions
 - [AI_DISCLOSURE.md](AI_DISCLOSURE.md) — disclosure of AI assistance

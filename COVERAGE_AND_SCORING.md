@@ -8,7 +8,7 @@ During baseline execution, MutaSnap installs a trace hook via `sys.settrace(trac
 - `CovResult` (a `unittest.TestResult` subclass) sets `cur[0] = test.id()` in `startTest` and resets `cur[0] = None` in `stopTest`.
 - `"line"` events while `cur[0]` is set are recorded in `line_map[(rel_path, lineno)]`; `"line"` events while `cur[0]` is `None` go into `import_time`.
 
-**Limitations**: `sys.settrace` traces only the main thread of the current Python process. Lines executed only in spawned threads or child `subprocess` calls are not attributed to tests.
+**Limitations**: `sys.settrace` and `threading.settrace` trace threads in the current Python process, but code executed only in child `subprocess` calls is not attributed to tests.
 
 ## 2. Test selection & import-time handling (`mutasnap/__main__.py`, `mutasnap/runner.py`)
 

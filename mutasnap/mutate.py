@@ -94,9 +94,9 @@ def make_mutant(src, site):
         node.value = ast.Constant(value=None)
     else:
         node = _replace_node(tree, node, ast.Pass())
-    mut_src = ast.unparse(tree)
     try:
+        mut_src = ast.unparse(tree)
         compile(mut_src, "<mutant>", "exec")
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return None
     return mut_src, " ".join(ast.unparse(node).split())

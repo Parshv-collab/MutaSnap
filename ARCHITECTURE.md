@@ -46,7 +46,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Responsibility**:
   - `find_sites(src, allowed_lines)` parses `src`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
-  - `make_mutant(src, site)` parses a fresh `ast.parse(src)` per site, mutates the node at `site.idx` (or replaces it via `_replace_node`), unparses with `ast.unparse(tree)`, and validates with `compile(mut_src, "<mutant>", "exec")` (returning `None` on `SyntaxError`).
+  - `make_mutant(src, site)` parses a fresh `ast.parse(src)` per site, mutates the node at `site.idx` (or replaces it via `_replace_node`), unparses with `ast.unparse(tree)`, and validates with `compile(mut_src, "<mutant>", "exec")` (returning `None` on `SyntaxError` or `ValueError`).
 
 ## 6. Coverage collection & baseline validation (`mutasnap/coverage.py`)
 

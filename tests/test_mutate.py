@@ -56,6 +56,13 @@ class TestMutate(unittest.TestCase):
         for expected in ("is not None", "not a is None", "a not in items", "not a in items", "x -= 3", "a / b", "a * b", "a * 2"):
             self.assertIn(expected, joined)
 
+    def test_unparse_value_error_drops_mutant_gracefully(self):
+        from unittest.mock import patch
+        src = "x = 1\n"
+        site = find_sites(src, None)[0]
+        with patch("ast.unparse", side_effect=ValueError("unparse error")):
+            self.assertIsNone(make_mutant(src, site))
+
     def test_never_mutate_docstrings_strings_annotations_main(self):
         src = (
             '"""Module docstring 0 + 1."""\n'

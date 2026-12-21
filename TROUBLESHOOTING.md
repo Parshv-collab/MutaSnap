@@ -30,7 +30,7 @@
 
 ## 8. Mutants reported as `uncovered`
 - **Symptom**: Lines appear under `Uncovered (no test runs this line):`.
-- **Remedy**: Add a test exercising that line on the main thread. (Lines executed only in background threads or child `subprocess` calls are not captured by `sys.settrace`.)
+- **Remedy**: Add a test exercising that line in the Python test process. (Code executed only inside child `subprocess` calls is not captured by `sys.settrace` / `threading.settrace`.)
 
 ## 9. Equivalent survivors & crash-only kills
 - **Symptom**: A mutant survives despite thorough tests (`discount > 0` → `discount >= 0`), or `Score:` shows many `[... crash]` kills.
