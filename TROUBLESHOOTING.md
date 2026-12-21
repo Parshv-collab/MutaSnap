@@ -37,7 +37,7 @@
 - **Remedy**: Equivalent mutants cannot be filtered automatically; inspect survivors and adjust `--min-score` if needed. High crash-only counts indicate lines where tests trigger a crash (`NameError`/`TypeError`) without asserting specific behaviour.
 
 ## 10. Test timeouts
-- **Symptom**: Mutants take `max(5.0, 3.0 * baseline_duration)` seconds and count as `killed`.
+- **Symptom**: Mutants take `max(5.0, 3.0 * baseline_duration)` seconds and are classified as `timeout` (counted in the combined detection score, not assertion-only).
 - **Remedy**: Infinite loops from mutating `while` conditions are killed intentionally; on overloaded machines, reduce `--jobs`.
 
 ## 11. Parallel worker inconsistencies

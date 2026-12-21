@@ -44,7 +44,44 @@ class TestRunner(unittest.TestCase):
             res = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5)
             after = self._hash_tree(tmp)
             self.assertEqual(before, after)
-            self.assertEqual([st for st, _ in res], ["killed", "uncovered", "killed"])
+            self.assertEqual([st for st, _ in res], ["timeout", "uncovered", "killed"])
+
+    def test_all_statuses_and_serial_parallel_timeout_parity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            orig = (
+                "def calc(x):\n"
+                "    y = x + 1\n"
+                "    while x < 0:\n"
+                "        x += 1\n"
+                "    return y\n"
+            )
+            with open(os.path.join(tmp, "app.py"), "w") as f:
+                f.write(orig)
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_calc(self):\n"
+                    "        self.assertEqual(app.calc(1), 2)\n"
+                )
+            from mutasnap.mutate import find_sites
+            sites = find_sites(orig, None)
+            crash_site = [s for s in sites if s.kind == "del_stmt" and s.lineno == 2][0]
+            hang_site = [s for s in sites if s.kind == "neg_test" and s.lineno == 3][0]
+            surv_site = [s for s in sites if s.kind == "cmp" and s.lineno == 3][0]
+            assert_site = [s for s in sites if s.kind == "ret_none" and s.lineno == 5][0]
+            items = [
+                ("app.py", assert_site, ["test_app.T.test_calc"]),
+                ("app.py", crash_site, ["test_app.T.test_calc"]),
+                ("app.py", hang_site, ["test_app.T.test_calc"]),
+                ("app.py", surv_site, ["test_app.T.test_calc"]),
+                ("app.py", assert_site, []),
+            ]
+            s1 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5, jobs=1)
+            s2 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5, jobs=2)
+            self.assertEqual(s1, s2)
+            self.assertEqual([st for st, _ in s1], ["killed", "crashed", "timeout", "survived", "uncovered"])
 
     def test_serial_and_parallel_identical_statuses(self):
         demo = os.path.join(os.path.dirname(__file__), "demo")

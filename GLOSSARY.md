@@ -2,12 +2,13 @@
 
 - **Mutation testing**: Evaluating test quality by injecting small, controlled faults (mutants) into source code and checking whether tests notice.
 - **Mutant**: A copy of a source file with one small AST change applied (e.g. `>=` → `>`).
-- **Killed mutant (`assert`)**: A mutant that caused a covering test to fail with `AssertionError` or time out.
+- **Killed mutant (`assert`)**: A mutant that caused a covering test to fail with `AssertionError`.
 - **Crashed mutant (`crash`)**: A mutant that caused a covering test to exit non-zero without `AssertionError` in `stderr` (such as `NameError` or `TypeError`).
+- **Timeout mutant (`timeout`)**: A mutant that exceeded `max(5.0, 3.0 * baseline_duration)` seconds and was terminated by the timeout limit (counted in the combined detection score, not assertion-only).
 - **Survived mutant**: A mutant on a covered line where all selected tests passed.
 - **Uncovered mutant**: A mutant on a line no test executed during baseline coverage; skipped and reported separately.
 - **Equivalent mutant**: A mutant whose syntax differs from the original but whose observable behaviour is identical for all inputs.
-- **Mutation score**: `(assert_killed + crash_killed) / (assert_killed + crash_killed + survived + uncovered)`.
+- **Mutation score**: `(assert_killed + crash_killed + timeout) / (assert_killed + crash_killed + timeout + survived + uncovered)` (with `assertion-only` using only `assert_killed` in the numerator).
 - **Test coverage**: Which lines executed during a test run (proves execution, not assertion strength).
 - **Import-time execution**: Code executed at module import outside any `startTest`/`stopTest` window.
 - **AST (Abstract Syntax Tree)**: Python's structured syntax tree (`ast.parse`), used to mutate code safely.

@@ -24,19 +24,20 @@ Line coverage proves only that Python stepped onto a line, not that any assertio
 
 ## 4. Statuses and score formula
 
-- **`killed` (`assert`)**: non-zero exit with `AssertionError` in `stderr`, or timeout (`max(5.0, 3.0 * baseline_duration)`s).
+- **`killed` (`assert`)**: non-zero exit with `AssertionError` in `stderr`. *(Note: mutating a production `assert` statement also raises `AssertionError` and counts here.)*
 - **`crashed` (`crash`)**: non-zero exit without `AssertionError` in `stderr` (heuristic for runtime crashes such as `NameError` or `TypeError`).
+- **`timeout` (`timeout`)**: exceeded `max(5.0, 3.0 * baseline_duration)` seconds and was terminated by the timeout limit. Timeouts count toward the combined detection score (the mutant did not pass), **not** toward the assertion-only score.
 - **`survived`**: covered, all selected tests passed.
 - **`uncovered`**: no test covered the line.
 
 ```text
-score          = round(100.0 * (killed + crashed) / (killed + crashed + survived + uncovered), 1)
-assertion-only = round(100.0 * killed / (killed + crashed + survived + uncovered), 1)
+score          = round(100.0 * (killed + crashed + timeout) / (killed + crashed + timeout + survived + uncovered), 1)
+assertion-only = round(100.0 * killed / (killed + crashed + timeout + survived + uncovered), 1)
 ```
 
 If all generated mutants fail `compile()` (`total == 0`), `score` is `0.0%`.
 
 ### Illustrative numerical examples
 
-- **Illustrative Example A**: 10 kept mutants: 6 `killed` (assertion), 1 `crashed` (crash-only), 2 `survived`, 1 `uncovered` → `score = (6 + 1) / 10 = 70.0%`.
-- **Illustrative Example B**: 8 kept mutants: 4 `killed`, 0 `crashed`, 0 `survived`, 4 `uncovered` → `score = 4 / 8 = 50.0%`.
+- **Illustrative Example A**: 10 kept mutants: 5 `killed` (assertion), 1 `crashed` (crash-only), 1 `timeout`, 2 `survived`, 1 `uncovered` → `score = (5 + 1 + 1) / 10 = 70.0%` (`50.0% assertion-only`).
+- **Illustrative Example B**: 8 kept mutants: 4 `killed`, 0 `crashed`, 0 `timeout`, 0 `survived`, 4 `uncovered` → `score = 4 / 8 = 50.0%` (`50.0% assertion-only`).

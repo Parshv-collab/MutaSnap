@@ -61,8 +61,21 @@ class TestInProcess(unittest.TestCase):
         self.assertNotIn("a.py:21  o21  ->  m21", text21)
         self.assertIn("... and 1 more", text21)
         self.assertIn("8.7% (4.3% assertion-only)", text21)
-        self.assertIn("1 assert, 1 crash", text21)
+        self.assertIn("1 assert, 1 crash, 0 timeout, 21 survived, 0 uncovered", text21)
         self.assertEqual(score21, 8.7)
+
+        # Timeout contributes to combined score (3/5 = 60.0%) but NOT assertion-only (1/5 = 20.0%)
+        kept_to = [
+            Result("a.py", 1, "a", "b", ["t1"], "killed"),
+            Result("a.py", 2, "a", "b", ["t1"], "crashed"),
+            Result("a.py", 3, "a", "b", ["t1"], "timeout"),
+            Result("a.py", 4, "a", "b", ["t1"], "survived"),
+            Result("a.py", 5, "a", "b", [], "uncovered"),
+        ]
+        text_to, score_to = _format_report(1, kept_to, 1, False)
+        self.assertEqual(score_to, 60.0)
+        self.assertIn("Score: 60.0% (20.0% assertion-only)", text_to)
+        self.assertIn("Breakdown: 1 assert, 1 crash, 1 timeout, 1 survived, 1 uncovered", text_to)
 
         # 0 kept mutants -> 0.0% (safe fail-closed when all dropped)
         text0, score0 = _format_report(1, [], 1, False, dropped=3)

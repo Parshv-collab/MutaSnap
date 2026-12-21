@@ -1,8 +1,24 @@
 # AI Disclosure
 
-- **Tool used**: Antigravity (Gemini)
-- **Assistance provided**:
-  - Designed and implemented the `mutasnap` package (`__main__.py`, `scope.py`, `mutate.py`, `coverage.py`, `runner.py`) within the 300-LOC budget.
-  - Added explanatory `WHY` comments across all production modules.
-  - Wrote the 35-test `unittest` suite, `tests/demo/`, the two real-world validation projects (`tests/real_world/order_ledger/` and `tests/real_world/workflow_tracker/`), `pyproject.toml`, `.github/workflows/ci.yml`, and the documentation set (`README.md`, `ARCHITECTURE.md`, `MUTATION_OPERATORS.md`, `COVERAGE_AND_SCORING.md`, `TESTING.md`, `TROUBLESHOOTING.md`, `GLOSSARY.md`, `EXPLAINING_THE_CODE.md`, `AI_DISCLOSURE.md`).
-- **Verification**: AI assistance does not replace test evidence. All LOC counts (`sprint_count.py`: **300 / 300**, 0 lines over 120 characters), unit test runs (**35 / 35**), real-world validation runs on `tests/real_world/order_ledger/` and `tests/real_world/workflow_tracker/`, and self-dogfooding runs (**80.4%** / **39.7% assertion-only** on `mutasnap/`) were directly executed and verified in the local workspace.
+MutaSnap was directed and authored by the human project author, with assistance from AI tools in distinct roles:
+
+## AI Tools Used
+
+### Antigravity / Gemini
+- Assisted with implementing the `mutasnap` package (`__main__.py`, `scope.py`, `mutate.py`, `coverage.py`, `runner.py`) within the 300-LOC budget, adding `WHY` comments, debugging edge cases, writing the `unittest` suite and `tests/real_world/` validation fixtures, and drafting/updating repository documentation.
+
+### ChatGPT (OpenAI)
+- Assisted with technical discussion, code-review feedback, identifying potential defects (such as timeout classification and documentation discrepancies), explaining implementation decisions, formulating improvement tasks, and reviewing project documentation.
+
+### Claude (Anthropic)
+- Assisted with independent code review, technical criticism, and identifying potential improvements and edge-case risks.
+
+## Human Responsibility
+
+- The human author directed development, set project priorities, and made all architectural and competition decisions.
+- AI-generated suggestions, code changes, and documentation edits were reviewed and tested locally.
+- AI tools did not independently own or validate the project; final responsibility for the submitted implementation, engineering decisions, and verified claims remains with the human author.
+
+## Verification Basis
+
+- All LOC counts (`sprint_count.py`: **300 / 300**, `0` lines over 120 characters), unit-test runs (**36 / 36**), real-world validation runs (`tests/real_world/order_ledger/` and `tests/real_world/workflow_tracker/`), and self-dogfooding runs were directly executed and verified in the local workspace.

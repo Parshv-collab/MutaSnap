@@ -3,8 +3,8 @@
 This guide explains every non-obvious engineering decision in `mutasnap/` so any contributor or reviewer can explain every line on the spot.
 
 ## 1. `mutasnap/coverage.py`
-- **`if fn.startswith("<") or not (afn := os.path.abspath(fn)).startswith(root + os.sep): return None`**
-  - `fn.startswith("<")` ignores synthetic code objects (`<string>` from `eval`/`exec`) whose `abspath` would otherwise resolve inside `root`.
+- **`if fn.startswith("<") or not (afn := os.path.realpath(fn)).startswith(root + os.sep): return None`**
+  - `fn.startswith("<")` ignores synthetic code objects (`<string>` from `eval`/`exec`) whose `realpath` would otherwise resolve inside `root`.
   - Returning `None` from a `sys.settrace` `"call"` handler tells CPython not to send `"line"` events for that frame, skipping stdlib and third-party overhead.
 - **`(line_map.setdefault(key, set()) if (t := frame.f_code.co_flags & 1 and cur[0]) else imp).add(t or key)`**
   - `co_flags & 1` (`CO_OPTIMIZED`) is set only for function/method code objects, not module-level or class-body code. This guarantees lazy imports inside a test still record module-level lines in `imp` (`"ALL"`) rather than attributing them only to the first importing test.

@@ -38,7 +38,7 @@ def _run_one(work_dir, tests_dir, item, orig_text, timeout, src="."):
         # Distinguish assertion failures from runtime crashes (NameError/TypeError) in stderr.
         return ("killed" if b"AssertionError" in proc.stderr else "crashed"), mut_seg
     except subprocess.TimeoutExpired:
-        return "killed", "timed out" if site is None else mut_seg
+        return "timeout", "timed out" if site is None else mut_seg
     finally:
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(orig_text)

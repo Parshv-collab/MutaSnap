@@ -8,7 +8,8 @@
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Stdlib Only](https://img.shields.io/badge/dependencies-stdlib--only-brightgreen)
 ![Production LOC](https://img.shields.io/badge/production%20LOC-300%20%2F%20300-informational)
-![Unit Tests](https://img.shields.io/badge/unit%20tests-35%20passing-success)
+![Unit Tests](https://img.shields.io/badge/unit%20tests-36%20passing-success)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **300 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
 
@@ -18,7 +19,9 @@ In seconds, MutaSnap shows which of the lines you just changed no test would not
 
 ## Launch Video
 
-> **Watch the walkthrough:** [`video/MutaSnap-Launch.mp4`](video/MutaSnap-Launch.mp4) (1.7 MB MP4 included in this repository)
+[![Watch MutaSnap Launch Video](video/MutaSnap-Launch-thumb.png)](video/MutaSnap-Launch.mp4)
+
+*Click the preview above to watch [`video/MutaSnap-Launch.mp4`](video/MutaSnap-Launch.mp4) (1.7 MB MP4).*
 
 ---
 
@@ -60,7 +63,7 @@ flowchart LR
 ```text
 MutaSnap: 1 files, 3 mutants, 1 workers
 Score: 33.3% (33.3% assertion-only)
-Breakdown: 1 assert, 0 crash, 2 survived, 0 uncovered
+Breakdown: 1 assert, 0 crash, 0 timeout, 2 survived, 0 uncovered
 
 Survived (covered, but no test noticed; some may be equivalent):
   src/workflow_tracker/rules.py:39  delta <= 3  ->  delta < 3  [tests: 2 (test_report.TestReport.test_summary_and_format_board_text, test_rules.TestRules.test_compute_urgency_score)]
@@ -71,13 +74,14 @@ Survived (covered, but no test noticed; some may be equivalent):
 
 | Status | Meaning | Why it matters |
 |---|---|---|
-| **Killed (`assert`)** | Covering test failed with `AssertionError` (or timed out) | Strongest signal: a test actively asserted the behavior |
+| **Killed (`assert`)** | Covering test failed with `AssertionError` | Strongest signal: a test actively asserted the behavior |
 | **Crashed (`crash`)** | Covering test exited non-zero without `AssertionError` | Code broke at runtime (e.g., `NameError`), not via an assertion |
+| **Timeout (`timeout`)** | Covering test exceeded `max(5.0, 3.0 * baseline_duration)`s | Terminated by timeout limit (not caught by an assertion) |
 | **Survived** | Covering tests ran the line and **all passed** | Points to a missing assertion (or an equivalent mutant) |
 | **Uncovered** | No test executed this line during baseline coverage | Skipped; indicates missing test coverage |
 
-- **Combined score** = `round(100.0 * (assert + crash) / total, 1)` (used by `--min-score`)
-- **Assertion-only score** = `round(100.0 * assert / total, 1)` (prevents runtime crashes from masking weak assertions)
+- **Combined score** = `round(100.0 * (assert + crash + timeout) / total, 1)` (used by `--min-score`; includes timeouts because the mutant did not pass)
+- **Assertion-only score** = `round(100.0 * assert / total, 1)` (excludes both crashes and timeouts so neither masks weak assertions)
 
 ---
 
@@ -146,33 +150,33 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 
 ## Real-World Validation
 
-MutaSnap is validated against two standalone, reproducible Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 35-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 35 unit tests).
+MutaSnap is validated against two standalone, reproducible Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 36-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 36 unit tests).
 
 ### 1. Single-File Project: [`tests/real_world/order_ledger/`](tests/real_world/order_ledger/)
-A 130-LOC order and inventory ledger (`order_ledger.py`, 6 `unittest` tests) with stock reservations, customer tiers, promo codes, shipping thresholds, tax, cancellations, and two intentionally untested reporting methods.
+A 130-LOC order and inventory ledger (`order_ledger.py`, 6 `unittest` tests) that checks stock during confirmation and decrements it then, with customer tiers, promo codes, shipping thresholds, tax, cancellations, and two intentionally untested reporting methods.
 
-| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / survived / uncovered`) |
+| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
 |---|---|---|---|---|
-| Full file (`--all --jobs 4`) | 132 | **72.0%** | **33.3%** | `44 / 51 / 30 / 7` |
-| 2-line diff (covered + uncovered, `--jobs 2`) | 7 | **14.3%** | **14.3%** | `1 / 0 / 2 / 4` |
-| Boundary diff: **before** adding boundary test | 4 | **75.0%** | **75.0%** | `3 / 0 / 1 / 0` |
-| Boundary diff: **after** adding boundary test | 4 | **100.0%** | **100.0%** | `4 / 0 / 0 / 0` |
+| Full file (`--all --jobs 4`) | 132 | **72.0%** | **33.3%** | `44 / 51 / 0 / 30 / 7` |
+| 2-line diff (covered + uncovered, `--jobs 2`) | 7 | **14.3%** | **14.3%** | `1 / 0 / 0 / 2 / 4` |
+| Boundary diff: **before** adding boundary test | 4 | **75.0%** | **75.0%** | `3 / 0 / 0 / 1 / 0` |
+| Boundary diff: **after** adding boundary test | 4 | **100.0%** | **100.0%** | `4 / 0 / 0 / 0 / 0` |
 
 **Weak-to-strong demonstration (75.0% → 100.0%):** Changing the gold-tier discount threshold to `subtotal >= 40.0` left one surviving mutant (`subtotal >= 40.0 -> subtotal > 40.0`) because existing tests never hit `subtotal == 40.0`. Adding a single boundary test for `40.0` raised both the combined and assertion-only scores from **75.0%** to **100.0%**.
 
 ### 2. Multi-File `src/` Project: [`tests/real_world/workflow_tracker/`](tests/real_world/workflow_tracker/)
 A 202-LOC task-board application across 6 modules (`src/workflow_tracker/{__init__.py, models.py, utils.py, rules.py, service.py, report.py}`, 10 `unittest` tests).
 
-| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / survived / uncovered`) |
+| Scenario | Mutants | Combined Score | Assertion-Only | Breakdown (`assert / crash / timeout / survived / uncovered`) |
 |---|---|---|---|---|
-| Full project (`--all --src src --jobs 4`) | 166 | **78.9%** | **48.2%** | `80 / 51 / 23 / 12` |
-| Single-module diff (`rules.py`) | 3 | **33.3%** | **33.3%** | `1 / 0 / 2 / 0` |
-| Multi-module diff (4 files, `--jobs 2`) | 16 | **43.8%** | **37.5%** | `6 / 1 / 3 / 6` |
+| Full project (`--all --src src --jobs 4`) | 166 | **78.9%** | **48.2%** | `80 / 51 / 0 / 23 / 12` |
+| Single-module diff (`rules.py`) | 3 | **33.3%** | **33.3%** | `1 / 0 / 0 / 2 / 0` |
+| Multi-module diff (4 files, `--jobs 2`) | 16 | **43.8%** | **37.5%** | `6 / 1 / 0 / 3 / 6` |
 
 The 4-file diff (`__init__.py`, `utils.py`, `service.py`, `report.py`) verifies import-time `[tests: all]` attribution alongside per-test selection and `uncovered` reporting in one run.
 
 ### 3. Self-Dogfooding (`mutasnap/`)
-Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 418 mutants` → **80.4%** combined (**39.7%** assertion-only): `166 assert, 170 crash, 59 survived, 23 uncovered`.
+Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 418 mutants` → **80.4%** combined (**39.7%** assertion-only): `166 assert, 170 crash, 0 timeout, 59 survived, 23 uncovered`.
 
 ---
 
@@ -180,7 +184,8 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 
 - **Production LOC budget:** `python3 sprint_count.py` → **300 / 300** counted lines (`0` lines over 120 characters).
 - **Zero external dependencies:** Python standard library only (`ast`, `unittest`, `sys.settrace`, `threading.settrace`, `subprocess`, `concurrent.futures`).
-- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **35 / 35** tests on **Python 3.14.4** (`12.164s`) and **Python 3.11.17** (`10.198s`). CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.9`–`3.14` across Linux, Windows, and macOS.
+- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **36 / 36** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu.
+- **AI transparency:** Development and review assistance is documented in [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 
 ---
 
@@ -192,13 +197,13 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 - **Subprocesses are not traced:** `sys.settrace` and `threading.settrace` trace threads in the current Python process, not child `subprocess` calls.
 - **Multi-line constant folding:** CPython compiles multi-line constant tuples/lists onto the first line, so inner constant lines can appear as `uncovered`.
 - **Shared external state:** `--jobs N` isolates files per worker directory, not external databases, ports, or fixed `/tmp` paths.
-- **Timeouts & scaling:** Timeouts (`max(5.0, 3.0 * baseline_duration)`) count as `killed` and terminate the direct child process (not detached grandchildren). Detail output is capped at 20 lines; use `--max-mutants` on large `--all` runs.
+- **Timeouts & scaling:** Timeouts (`max(5.0, 3.0 * baseline_duration)`) are classified as `timeout` (counted in the combined detection score, **not** assertion-only) and terminate the direct child process (not detached grandchildren). Detail output is capped at 20 lines; use `--max-mutants` on large `--all` runs.
 
 ---
 
 ## Documentation
 
-- [TESTING.md](TESTING.md) — reproducing the 35 unit tests and `tests/real_world/` runs
+- [TESTING.md](TESTING.md) — reproducing the 36 unit tests and `tests/real_world/` runs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — stage-by-stage technical architecture
 - [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line engineering walkthrough
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference and exclusions
@@ -206,3 +211,9 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — common errors and fixes
 - [GLOSSARY.md](GLOSSARY.md) — plain-language definitions
 - [AI_DISCLOSURE.md](AI_DISCLOSURE.md) — disclosure of AI assistance
+
+---
+
+## License
+
+MutaSnap is released under the [MIT License](LICENSE) (`Copyright (c) 2026 Parshv Chandaria`).

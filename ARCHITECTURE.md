@@ -53,18 +53,18 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `root`, `tests_dir`, `src`.
 - **Output**: `(line_map, import_time, duration)`.
-- **Responsibility**: Prepends `root`, `os.path.join(root, src)` (if `src != "."`), and `tests_dir` (if `tests_dir/__init__.py` is absent) to `sys.path`; saves `old_trace = sys.gettrace()`; runs `unittest.TestLoader().discover(...)` under `sys.settrace(trace)` using `CovResult` (`startTest`/`stopTest`); restores `old_trace`, `sys.path`, and `sys.modules` in `finally:`.
+- **Responsibility**: Prepends `root`, `os.path.join(root, src)` (if `src != "."`), and `tests_dir` (if `tests_dir/__init__.py` is absent) to `sys.path`; saves `old_trace = sys.gettrace()` and `old_thread` independently; runs `unittest.TestLoader().discover(...)` under `sys.settrace(trace)` and `threading.settrace(trace)` using `CovResult` (`startTest`/`stopTest`); in `finally:`, independently restores `threading.settrace(old_thread)` and `sys.settrace(old_trace)`, restores `sys.path`, and pops newly imported modules (`set(sys.modules) - old_mods`, leaving pre-existing modules intact).
 - **Failure cases**: Missing `tests_dir`, 0 tests discovered, or failing baseline raises `RuntimeError` -> exit `2`.
 
 ## 7. Control run, lazy runner & parallel workers (`mutasnap/runner.py`)
 
 - **Input**: `root`, `tests_dir`, `items` (`(rel, Site, tests)`), `originals`, `timeout`, `jobs`, `src`.
-- **Output**: List of `(status, mut_seg)` tuples (`"killed"`, `"crashed"`, `"survived"`, `"uncovered"`, or `None` if dropped).
+- **Output**: List of `(status, mut_seg)` tuples (`"killed"`, `"crashed"`, `"timeout"`, `"survived"`, `"uncovered"`, or `None` if dropped).
 - **Control run**: Before mutating, runs `_run_one` once on the unmutated copy (`site=None`, `tests="ALL"`). If it does not return `"survived"`, raises `RuntimeError(f"Control run failed in temporary copy: {info}")` -> exit `2`.
-- **Lazy execution & isolation**: Creates `n = max(1, min(jobs, len(items)))` temporary copies via `shutil.copytree(..., ignore=IGNORE)` in `tempfile.TemporaryDirectory()`, queued via `queue.Queue()` and driven by `ThreadPoolExecutor(max_workers=n)`. Each `_run_one` generates the mutant lazily via `make_mutant`, writes it to the worker copy, runs `python -B -m unittest` with `-f` (failfast) and `PYTHONPATH` including `.`, `tests_dir`, and `src` (falling back to `discover -f -s ... -t ...` when `tests == "ALL"` or `len(tests) > 300`), classifies `AssertionError` vs crash-only (`"killed"` vs `"crashed"`) or timeout (`"killed"`), and restores `orig_text` in `finally:`.
+- **Lazy execution & isolation**: Creates `n = max(1, min(jobs, len(items)))` temporary copies via `shutil.copytree(..., ignore=IGNORE)` in `tempfile.TemporaryDirectory()`, queued via `queue.Queue()` and driven by `ThreadPoolExecutor(max_workers=n)`. Each `_run_one` generates the mutant lazily via `make_mutant`, writes it to the worker copy, runs `python -B -m unittest` with `-f` (failfast) and `PYTHONPATH` including `.`, `tests_dir`, and `src` (falling back to `discover -f -s ... -t ...` when `tests == "ALL"` or `len(tests) > 300`), classifies `AssertionError` vs crash-only (`"killed"` vs `"crashed"`) or timeout (`"timeout"`), and restores `orig_text` in `finally:`.
 
 ## 8. Test selection, scoring & exit codes (`mutasnap/__main__.py`)
 
 - **Test selection**: `"ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])` — any line executed at import time runs the full suite; otherwise only covering tests run (or `"uncovered"` if empty).
-- **Score**: `round(100.0 * (killed + crashed) / total, 1) if total else 0.0`, formatted as `{score:.1f}%` alongside `assertion-only` (`round(100.0 * killed / total, 1)`).
+- **Score**: `round(100.0 * (killed + crashed + tout) / total, 1) if total else 0.0`, formatted as `{score:.1f}%` alongside `assertion-only` (`round(100.0 * killed / total, 1)`, which excludes both crashes and timeouts).
 - **Exit codes**: `0` OK / empty scope; `1` `score < --min-score`; `2` usage/validation/pipeline error.
