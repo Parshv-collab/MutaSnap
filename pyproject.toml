@@ -11,3 +11,6 @@ requires-python = ">=3.9"
 
 [project.scripts]
 mutasnap = "mutasnap.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["mutasnap*"]
