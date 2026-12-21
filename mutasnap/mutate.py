@@ -66,9 +66,9 @@ def find_sites(src, lines=None, name="<unknown>"):
     for idx, node in enumerate(ast.walk(tree)):
         if (ln := getattr(node, "lineno", None)) is not None and id(node) not in skip and ln not in off:
             for kind, arg in _site_specs(node):
-                tgt = node.test if kind == "neg_test" else node
-                if lines is None or any(l in lines for l in range(tgt.lineno, (tgt.end_lineno or ln) + 1)):
-                    out.append(Site(idx, kind, arg, ln, " ".join((ast.get_source_segment(src, tgt) or "").split())))
+                t = node.test if kind == "neg_test" else node
+                if lines is None or any(l in lines for l in range(t.lineno, (t.end_lineno or ln) + 1)):
+                    out.append(Site(idx, kind, arg, t.lineno, " ".join((ast.get_source_segment(src, t) or "").split())))
     return out
 
 

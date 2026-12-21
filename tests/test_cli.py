@@ -261,6 +261,97 @@ class TestCLI(unittest.TestCase):
             self.assertEqual(r_pp.returncode, 0, r_pp.stderr)
             self.assertIn("100.0%", r_pp.stdout)
 
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_multiline_conditions_covered_and_body_only_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            app_py = os.path.join(tmp, "app.py")
+            with open(app_py, "w") as f:
+                f.write(
+                    "def check(a, b):\n"
+                    "    if (\n"
+                    "        a > 0\n"
+                    "        and b > 0\n"
+                    "    ):\n"
+                    "        return 10\n"
+                    "    return 0\n\n"
+                    "def spin(n):\n"
+                    "    while (\n"
+                    "        n > 0\n"
+                    "        and n < 5\n"
+                    "    ):\n"
+                    "        n -= 1\n"
+                    "    return n\n\n"
+                    "def guard(x):\n"
+                    "    assert (\n"
+                    "        x > 0\n"
+                    "        and x < 10\n"
+                    "    )\n"
+                    "    return x\n"
+                )
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_check(self):\n"
+                    "        self.assertEqual(app.check(1, 1), 10)\n"
+                    "        self.assertEqual(app.check(1, 0), 0)\n"
+                    "    def test_spin(self):\n"
+                    "        self.assertEqual(app.spin(2), 0)\n"
+                    "        self.assertEqual(app.spin(6), 6)\n"
+                    "    def test_guard(self):\n"
+                    "        self.assertEqual(app.guard(5), 5)\n"
+                )
+            for c in [["git", "init"], ["git", "config", "user.email", "a@b.c"], ["git", "config", "user.name", "T"], ["git", "add", "."], ["git", "commit", "-m", "init"]]:
+                subprocess.run(c, cwd=tmp, check=True, capture_output=True)
+
+            # Full run: all multiline if/while/assert conditions must be covered (0 uncovered)
+            r_all = self._run_cli(tmp, "--all")
+            self.assertEqual(r_all.returncode, 0, r_all.stderr)
+            self.assertIn("0 uncovered", r_all.stdout)
+
+            # Diff on condition lines only: selects covering tests, 0 uncovered
+            with open(app_py) as f:
+                txt = f.read()
+            txt = txt.replace("and b > 0", "and b >= 1", 1)
+            txt = txt.replace("and n < 5", "and n < 4", 1)
+            txt = txt.replace("and x < 10", "and x < 9", 1)
+            with open(app_py, "w") as f:
+                f.write(txt)
+            r_diff = self._run_cli(tmp)
+            self.assertEqual(r_diff.returncode, 0, r_diff.stderr)
+            self.assertIn("0 uncovered", r_diff.stdout)
+            self.assertNotIn("MutaSnap: 0 files", r_diff.stdout)
+
+            # Body-only diff on line 6: must NOT mutate If.test
+            subprocess.run(["git", "checkout", "--", "app.py"], cwd=tmp, check=True)
+            with open(app_py) as f:
+                txt2 = f.read().replace("return 10", "return 11", 1)
+            with open(app_py, "w") as f:
+                f.write(txt2)
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_check(self):\n"
+                    "        self.assertEqual(app.check(1, 1), 11)\n"
+                )
+            subprocess.run(["git", "commit", "-am", "body"], cwd=tmp, check=True, capture_output=True)
+            with open(app_py) as f:
+                txt3 = f.read().replace("return 11", "return 12", 1)
+            with open(app_py, "w") as f:
+                f.write(txt3)
+            with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
+                f.write(
+                    "import unittest, app\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_check(self):\n"
+                    "        self.assertEqual(app.check(1, 1), 12)\n"
+                )
+            r_body = self._run_cli(tmp)
+            self.assertEqual(r_body.returncode, 0, r_body.stderr)
+            self.assertNotIn("a > 0 and b > 0", r_body.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

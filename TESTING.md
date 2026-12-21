@@ -6,7 +6,7 @@
 - **Dependencies**: Python standard library only (`unittest`), plus `git` CLI for Git-diff scoping tests.
 - **Line-budget checker**: `python3 sprint_count.py` (official competition counter; 300 LOC limit, 120-character line width).
 
-## 2. Reproducing MutaSnap's unit test suite (40 tests)
+## 2. Reproducing MutaSnap's unit test suite (41 tests)
 
 Run the full unit test suite from the repository root:
 
@@ -15,11 +15,11 @@ python3 -m unittest discover -s tests -v
 ```
 
 ### Python versions verified locally
-- **Python 3.14.4**: `python3 -m unittest discover -s tests -v` — **40 tests**, `OK`
-- **Python 3.11.17**: `python3.11 -m unittest discover -s tests -v` — **40 tests**, `OK`
+- **Python 3.14.4**: `python3 -m unittest discover -s tests -v` — **41 tests**, `OK`
+- **Python 3.11.17**: `python3.11 -m unittest discover -s tests -v` — **41 tests**, `OK`
 - **Python 3.9 note**: Python 3.9 is not installed locally; compatibility (`ast.unparse`, no Python 3.10+ syntax) is checked via `.github/workflows/ci.yml` (`ubuntu-24.04`).
 
-### Unit test organisation (40 tests total)
+### Unit test organisation (41 tests total)
 
 | Test module | Count | What it verifies |
 |---|---|---|
@@ -28,7 +28,7 @@ python3 -m unittest discover -s tests -v
 | `tests/test_coverage.py` | 5 | Per-test vs `import_time` `sys.settrace` attribution; `threading.settrace` thread attribution; synthetic `<...>` frame exclusion; failing baseline detail (`AssertionError` and `unexpected success`) and missing `--tests` directory errors. |
 | `tests/test_runner.py` | 5 | Control-run failure abort with stderr detail; all-uncovered fast path skipping control run; SHA-256 original-tree byte-identity check + `timeout` status classification; serial (`jobs=1`) vs parallel (`jobs=2`/`4`) parity across `killed`, `crashed`, `timeout`, `survived`, and `uncovered`. |
 | `tests/test_inprocess.py` | 4 | `_parse_args` defaults/flags; `_format_report` 20-line cap, `... and N more`, both scores + `round(..., 1)` gate, covering test IDs, `(truncated)`/`(dropped)` flags, `0.0%` dropped fallback, `GITHUB_ACTIONS` warnings; `main()` validation; `build_coverage` tracer (`sys` + `threading`), `sys.path`, `sys.modules`, and duration restoration. |
-| `tests/test_cli.py` | 8 | Demo weak vs strong fixtures (`tests/demo/`); `--min-score` exit `1`/`0`; `--max-mutants` truncation; package-style `tests/` on `"ALL"` path; relative and absolute `src/` layout; `--src`/`--tests` `..` traversal rejection; absolute `--tests`, `<locals>` factory tests, lazy imports, UTF-8 BOM; control-run `FileNotFoundError` detail + multi-line constant folding; exit `2` without tracebacks on non-Git dir, failing baseline, `SyntaxError`, and `UnicodeDecodeError`; clean Git repo exit `0`. |
+| `tests/test_cli.py` | 9 | Demo weak vs strong fixtures (`tests/demo/`); `--min-score` exit `1`/`0`; `--max-mutants` truncation; multiline `if`/`while`/`assert` condition coverage attribution & body-only exclusion; package-style `tests/` on `"ALL"` path; relative and absolute `src/` layout; `--src`/`--tests` `..` traversal rejection; absolute `--tests`, `<locals>` factory tests, lazy imports, UTF-8 BOM; control-run `FileNotFoundError` detail + multi-line constant folding; exit `2` without tracebacks on non-Git dir, failing baseline, `SyntaxError`, and `UnicodeDecodeError`; clean Git repo exit `0`. |
 
 ## 3. Reproducing the real-world validation projects (`tests/real_world/`)
 
@@ -63,7 +63,7 @@ REPO=$(pwd)
 | `tests/real_world/workflow_tracker/` (`rules.py` 1-line diff) | `git diff --src src` | 3 | `33.3%` (`33.3%`) | `1 assert, 0 crash, 0 timeout, 2 survived, 0 uncovered` |
 | `tests/real_world/workflow_tracker/` (4-file diff: `__init__`, `utils`, `service`, `report`) | `git diff --src src --jobs 2` | 16 | `43.8%` (`37.5%`) | `6 assert, 1 crash, 0 timeout, 3 survived, 6 uncovered` |
 | `bottlepy/bottle` (commit `4bf4816`, 1-line diff at line 1822, `--tests test --jobs 2`) | **4.30s** | 4 | `50.0%` (`25.0%`) | `1 assert, 1 crash, 0 timeout, 2 survived, 0 uncovered` |
-| `mutasnap/` (self-dogfooding, 6 files) | `--all --src mutasnap --jobs 4` | 418 | `80.4%` (`39.7%`) | `166 assert, 170 crash, 0 timeout, 59 survived, 23 uncovered` |
+| `mutasnap/` (self-dogfooding, 6 files) | `--all --src mutasnap --jobs 4` | **309.99s** | 444 | `81.8%` (`42.8%`) | `190 assert, 171 crash, 2 timeout, 58 survived, 23 uncovered` |
 
 ## 4. Line budget check
 
