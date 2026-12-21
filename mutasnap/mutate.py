@@ -59,10 +59,10 @@ def _site_specs(n):
     return []
 
 
-def find_sites(src, lines=None):
+def find_sites(src, lines=None, name="<unknown>"):
     """Return list of Site(idx, kind, arg, lineno, orig) for mutable AST sites."""
-    tree = ast.parse(src)
-    skip, out, off = _skip_ids(tree), [], {i + 1 for i, x in enumerate(src.splitlines()) if "# pragma: no mutate" in x}
+    tree = ast.parse(src, name)
+    skip, out, off = _skip_ids(tree), [], {i + 1 for i, x in enumerate(src.split("\n")) if "# pragma: no mutate" in x}
     for idx, node in enumerate(ast.walk(tree)):
         ln = getattr(node, "lineno", None)
         if ln is not None and id(node) not in skip and ln not in off and (lines is None or ln in lines):

@@ -1,6 +1,6 @@
 # MutaSnap Architecture
 
-This document describes the internal architecture of MutaSnap across its production modules (`299 / 300` counted LOC).
+This document describes the internal architecture of MutaSnap across its production modules (`300 / 300` counted LOC).
 
 ## 1. Repository structure
 
@@ -46,7 +46,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 ## 5. AST site enumeration & fresh-tree mutation (`mutasnap/mutate.py`)
 
 - **Responsibility**:
-  - `find_sites(src, lines=None)` parses `src`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), skips lines containing `# pragma: no mutate`, and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
+  - `find_sites(src, lines=None, name="<unknown>")` parses `src` with `ast.parse(src, name)`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), skips lines containing `# pragma: no mutate` (using `src.split("\n")`), and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
   - `make_mutant(src, site)` parses a fresh `ast.parse(src)` per site, mutates the node at `site.idx` (or replaces it via `_replace_node`), unparses with `ast.unparse(tree)`, and validates with `compile(mut_src, "<mutant>", "exec")` (returning `None` on `SyntaxError` or `ValueError`).
 
 ## 6. Coverage collection & baseline validation (`mutasnap/coverage.py`)

@@ -60,7 +60,7 @@ def main(argv=None):
         for rel, allowed in sorted(scope.items()):
             with open(os.path.join(root, rel), "r", encoding="utf-8-sig") as fh:
                 originals[rel] = fh.read()
-            raw_sites.extend((rel, s) for s in find_sites(originals[rel], allowed))
+            raw_sites.extend((rel, s) for s in find_sites(originals[rel], allowed, rel))
         if not raw_sites:
             print("No mutable lines." if args.all else "No changed lines to mutate. (New files need `git add -N`.)")
             return 0

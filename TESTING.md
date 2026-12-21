@@ -62,6 +62,7 @@ REPO=$(pwd)
 | `tests/real_world/workflow_tracker/` | `--all --src src --jobs 4` | 166 | `78.9%` (`48.2%`) | `80 assert, 51 crash, 0 timeout, 23 survived, 12 uncovered` |
 | `tests/real_world/workflow_tracker/` (`rules.py` 1-line diff) | `git diff --src src` | 3 | `33.3%` (`33.3%`) | `1 assert, 0 crash, 0 timeout, 2 survived, 0 uncovered` |
 | `tests/real_world/workflow_tracker/` (4-file diff: `__init__`, `utils`, `service`, `report`) | `git diff --src src --jobs 2` | 16 | `43.8%` (`37.5%`) | `6 assert, 1 crash, 0 timeout, 3 survived, 6 uncovered` |
+| `bottlepy/bottle` (1-line diff at line 1822, `--tests test --jobs 2`) | **4.30s** | 4 | `50.0%` (`25.0%`) | `1 assert, 1 crash, 0 timeout, 2 survived, 0 uncovered` |
 | `mutasnap/` (self-dogfooding, 6 files) | `--all --src mutasnap --jobs 4` | 418 | `80.4%` (`39.7%`) | `166 assert, 170 crash, 0 timeout, 59 survived, 23 uncovered` |
 
 ## 4. Line budget check
@@ -70,4 +71,4 @@ REPO=$(pwd)
 python3 sprint_count.py
 ```
 
-Current count: **299 / 300** counted lines (`0` lines over 120 characters).
+Current count: **300 / 300** counted lines (`0` lines over 120 characters).

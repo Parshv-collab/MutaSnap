@@ -7,11 +7,11 @@
 [![CI](https://github.com/Parshv-collab/MutaSnap/actions/workflows/ci.yml/badge.svg)](https://github.com/Parshv-collab/MutaSnap/actions/workflows/ci.yml)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Stdlib Only](https://img.shields.io/badge/dependencies-stdlib--only-brightgreen)
-![Production LOC](https://img.shields.io/badge/production%20LOC-299%20%2F%20300-informational)
+![Production LOC](https://img.shields.io/badge/production%20LOC-300%20%2F%20300-informational)
 ![Unit Tests](https://img.shields.io/badge/unit%20tests-39%20passing-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **299 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
+MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **300 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
 
 In seconds, MutaSnap shows which of the lines you just changed no test would notice—and the exact change that slipped through.
 
@@ -74,7 +74,7 @@ Survived (covered, but no test noticed; some may be equivalent):
 
 | Status | Meaning | Why it matters |
 |---|---|---|
-| **Killed (`assert`)** | Covering test failed with `AssertionError` | Strongest signal: a test actively asserted the behavior |
+| **Killed (`assert`)** | Covering test exited non-zero with `AssertionError` in `stderr` | Strongest signal: a test actively asserted the behavior |
 | **Crashed (`crash`)** | Covering test exited non-zero without `AssertionError` | Code broke at runtime (e.g., `NameError`), not via an assertion |
 | **Timeout (`timeout`)** | Covering test exceeded `max(5.0, 3.0 * baseline_duration)`s | Terminated by timeout limit (not caught by an assertion) |
 | **Survived** | Covering tests ran the line and **all passed** | Points to a missing assertion (or an equivalent mutant) |
@@ -82,6 +82,8 @@ Survived (covered, but no test noticed; some may be equivalent):
 
 - **Combined score** = `round(100.0 * (assert + crash + timeout) / total, 1)` (used by `--min-score`; includes timeouts because the mutant did not pass)
 - **Assertion-only score** = `round(100.0 * assert / total, 1)` (excludes both crashes and timeouts so neither masks weak assertions)
+
+*Recommended `--min-score` workflow:* Because `--min-score` gates on the combined score, inspect the `assertion-only` percentage alongside it (and add `# pragma: no mutate` on noisy equivalent lines like logging calls) so runtime crashes do not mask weak assertions.
 
 ---
 
@@ -175,14 +177,25 @@ A 202-LOC task-board application across 6 modules (`src/workflow_tracker/{__init
 
 The 4-file diff (`__init__.py`, `utils.py`, `service.py`, `report.py`) verifies import-time `[tests: all]` attribution alongside per-test selection and `uncovered` reporting in one run.
 
-### 3. Self-Dogfooding (`mutasnap/`)
+### 3. External Third-Party Run: `bottlepy/bottle`
+On a shallow clone of [`bottlepy/bottle`](https://github.com/bottlepy/bottle) (`bottle.py`, 1-line edit at line 1822: `len(name) + len(value) > 3800:` → `4000:`), running `python3 -m mutasnap --tests test --jobs 2` on Linux x86_64 (Python 3.14.4) completed in **4.30s**:
+
+```text
+MutaSnap: 1 files, 4 mutants, 2 workers
+Score: 50.0% (25.0% assertion-only)
+Breakdown: 1 assert, 1 crash, 0 timeout, 2 survived, 0 uncovered
+```
+
+### 4. Self-Dogfooding (`mutasnap/`)
 Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 418 mutants` → **80.4%** combined (**39.7%** assertion-only): `166 assert, 170 crash, 0 timeout, 59 survived, 23 uncovered`.
+
+*(Timings above were measured on Linux x86_64 with Python 3.14.4; larger suites will scale with baseline test duration.)*
 
 ---
 
 ## Engineering Credibility & Verification
 
-- **Production LOC budget:** `python3 sprint_count.py` → **299 / 300** counted lines (`0` lines over 120 characters).
+- **Production LOC budget:** `python3 sprint_count.py` → **300 / 300** counted lines (`0` lines over 120 characters).
 - **Zero external dependencies:** Python standard library only (`ast`, `unittest`, `sys.settrace`, `threading.settrace`, `subprocess`, `concurrent.futures`).
 - **Verified locally:** `python3 -m unittest discover -s tests -v` passes **39 / 39** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu.
 - **AI transparency:** Development and review assistance is documented in [AI_DISCLOSURE.md](AI_DISCLOSURE.md).

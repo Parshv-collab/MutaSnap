@@ -96,6 +96,7 @@ class TestCLI(unittest.TestCase):
             res1 = self._run_cli(tmp, "--all")
             self.assertEqual(res1.returncode, 2)
             self.assertNotIn("Traceback", res1.stderr)
+            self.assertIn("bad.py", res1.stderr)
 
             # Non-UTF-8 bytes in source
             with open(os.path.join(tmp, "bad.py"), "wb") as f:

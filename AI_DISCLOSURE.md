@@ -21,4 +21,4 @@ MutaSnap was directed and authored by the human project author, with assistance 
 
 ## Verification Basis
 
-- All LOC counts (`sprint_count.py`: **299 / 300**, `0` lines over 120 characters), unit-test runs (**39 / 39**), real-world validation runs (`tests/real_world/order_ledger/` and `tests/real_world/workflow_tracker/`), and self-dogfooding runs were directly executed and verified in the local workspace.
+- All LOC counts (`sprint_count.py`: **300 / 300**, `0` lines over 120 characters), unit-test runs (**39 / 39**), real-world validation runs (`tests/real_world/order_ledger/` and `tests/real_world/workflow_tracker/`), external `bottlepy/bottle` diff run (`4.30s`), and self-dogfooding runs were directly executed and verified in the local workspace.
