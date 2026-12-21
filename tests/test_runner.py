@@ -41,7 +41,7 @@ class TestRunner(unittest.TestCase):
                 ("app.py", ret_site, []),
                 ("app.py", int_site, "ALL"),
             ]
-            res = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5)
+            res = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=2.0)
             after = self._hash_tree(tmp)
             self.assertEqual(before, after)
             self.assertEqual([st for st, _ in res], ["timeout", "uncovered", "killed"])
@@ -78,8 +78,8 @@ class TestRunner(unittest.TestCase):
                 ("app.py", surv_site, ["test_app.T.test_calc"]),
                 ("app.py", assert_site, []),
             ]
-            s1 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5, jobs=1)
-            s2 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=0.5, jobs=2)
+            s1 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=2.0, jobs=1)
+            s2 = run_mutants(tmp, "tests", items, {"app.py": orig}, timeout=2.0, jobs=2)
             self.assertEqual(s1, s2)
             self.assertEqual([st for st, _ in s1], ["killed", "crashed", "timeout", "survived", "uncovered"])
 

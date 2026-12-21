@@ -64,12 +64,11 @@ def find_sites(src, lines=None, name="<unknown>"):
     tree = ast.parse(src, name)
     skip, out, off = _skip_ids(tree), [], {i + 1 for i, x in enumerate(src.split("\n")) if "# pragma: no mutate" in x}
     for idx, node in enumerate(ast.walk(tree)):
-        ln = getattr(node, "lineno", None)
-        if ln is not None and id(node) not in skip and ln not in off and (lines is None or ln in lines):
+        if (ln := getattr(node, "lineno", None)) is not None and id(node) not in skip and ln not in off:
             for kind, arg in _site_specs(node):
-                # Record original line number and source text before ast.unparse reformats the file.
-                seg = ast.get_source_segment(src, node.test if kind == "neg_test" else node)
-                out.append(Site(idx, kind, arg, ln, " ".join((seg or "").split())))
+                tgt = node.test if kind == "neg_test" else node
+                if lines is None or any(l in lines for l in range(tgt.lineno, (tgt.end_lineno or ln) + 1)):
+                    out.append(Site(idx, kind, arg, ln, " ".join((ast.get_source_segment(src, tgt) or "").split())))
     return out
 
 

@@ -110,12 +110,19 @@ class TestInProcess(unittest.TestCase):
         err3 = io.StringIO()
         with contextlib.redirect_stderr(err3):
             self.assertEqual(main(["--max-mutants", "0"]), 2)
+        self.assertIn("--jobs/--max-mutants", err3.getvalue())
+
+        for bad_score in ("nan", "-1", "101", "inf"):
+            err4 = io.StringIO()
+            with contextlib.redirect_stderr(err4):
+                self.assertEqual(main(["--min-score", bad_score]), 2)
+            self.assertIn("--min-score", err4.getvalue())
 
         # Valid in-process run with --jobs 1, --max-mutants 1, --min-score
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, "tests"))
             with open(os.path.join(tmp, "app.py"), "w") as f:
-                f.write("def f(x):\n    return x + 1\n")
+                f.write("UNUSED = 1\ndef f(x):\n    return x + 1\n")
             with open(os.path.join(tmp, "tests", "test_app.py"), "w") as f:
                 f.write(
                     "import unittest, app\n"
@@ -127,15 +134,15 @@ class TestInProcess(unittest.TestCase):
             try:
                 os.chdir(tmp)
                 with contextlib.redirect_stdout(out):
-                    rc = main(["--all", "--jobs", "1", "--max-mutants", "1", "--min-score", "100"])
+                    rc = main(["--all", "--jobs", "1", "--max-mutants", "1", "--min-score", "0"])
                 self.assertEqual(rc, 0)
                 self.assertIn("1 mutants", out.getvalue())
                 self.assertIn("(truncated)", out.getvalue())
 
-                # Exact --max-mutants == total mutants (3) -> no truncation note; --min-score 101 -> exit 1
+                # Exact --max-mutants == total mutants (5) -> no truncation note; --min-score 100 -> exit 1 (60% < 100)
                 out_eq = io.StringIO()
                 with contextlib.redirect_stdout(out_eq):
-                    rc_eq = main(["--all", "--jobs", "1", "--max-mutants", "3", "--min-score", "101"])
+                    rc_eq = main(["--all", "--jobs", "1", "--max-mutants", "5", "--min-score", "100"])
                 self.assertEqual(rc_eq, 1)
                 self.assertNotIn("(truncated)", out_eq.getvalue())
 

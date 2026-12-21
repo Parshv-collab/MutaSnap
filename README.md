@@ -8,7 +8,7 @@
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Stdlib Only](https://img.shields.io/badge/dependencies-stdlib--only-brightgreen)
 ![Production LOC](https://img.shields.io/badge/production%20LOC-300%20%2F%20300-informational)
-![Unit Tests](https://img.shields.io/badge/unit%20tests-39%20passing-success)
+![Unit Tests](https://img.shields.io/badge/unit%20tests-40%20passing-success)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 MutaSnap is a **differential mutation testing** tool for Python `unittest` projects, built entirely on the Python standard library in **300 counted lines of production code** for the Code Olympics Winter Championship 2026 (Sprint lane).
@@ -21,7 +21,7 @@ In seconds, MutaSnap shows which of the lines you just changed no test would not
 
 [![Watch MutaSnap Launch Video](video/MutaSnap-Launch-thumb.png)](video/MutaSnap-Launch.mp4)
 
-*Click the preview above to watch [`video/MutaSnap-Launch.mp4`](video/MutaSnap-Launch.mp4) (1.7 MB MP4).*
+*Click the preview above to watch [`video/MutaSnap-Launch.mp4`](video/MutaSnap-Launch.mp4) (4m 41s, 12.1 MB MP4).*
 
 ---
 
@@ -143,7 +143,7 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 | `--base REF` | `HEAD` | Git ref passed to `git diff -U0 --relative <base>` (leading `-` rejected) |
 | `--all` | `False` | Mutate all non-test `.py` files under `--src` instead of only `git diff` lines |
 | `--jobs N` | `1` | Number of parallel worker threads (each gets its own temporary project copy) |
-| `--min-score PCT` | `None` | Exit `1` if the combined mutation score is strictly below `PCT` |
+| `--min-score PCT` | `None` | Float in `[0, 100]`; exit `1` if the combined mutation score is strictly below `PCT` (`nan` or out-of-range exits `2`) |
 | `--max-mutants N` | `None` | Evenly stride-sample at most `N` sites across scoped files |
 
 **Exit codes:** `0` OK (or no mutable lines in scope) · `1` score below `--min-score` · `2` invalid arguments, missing/failing baseline, failed control run, or source `SyntaxError`/`UnicodeDecodeError`.
@@ -152,7 +152,7 @@ python3 -m mutasnap [--src DIR] [--tests DIR] [--base REF] [--all]
 
 ## In-Repo Validation Projects
 
-MutaSnap is validated against two standalone, author-written Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 39-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 39 unit tests).
+MutaSnap is validated against two standalone, author-written Python projects under [`tests/real_world/`](tests/real_world/) (in addition to its own 40-test suite). These runs measure the test suites of those target projects—they demonstrate MutaSnap's reporting behavior, not MutaSnap's own correctness (which is verified by the 40 unit tests).
 
 ### 1. Single-File Project: [`tests/real_world/order_ledger/`](tests/real_world/order_ledger/)
 A 130-LOC order and inventory ledger (`order_ledger.py`, 6 `unittest` tests) that checks stock during confirmation and decrements it then, with customer tiers, promo codes, shipping thresholds, tax, cancellations, and two intentionally untested reporting methods.
@@ -178,7 +178,13 @@ A 202-LOC task-board application across 6 modules (`src/workflow_tracker/{__init
 The 4-file diff (`__init__.py`, `utils.py`, `service.py`, `report.py`) verifies import-time `[tests: all]` attribution alongside per-test selection and `uncovered` reporting in one run.
 
 ### 3. External Third-Party Run: `bottlepy/bottle`
-On a shallow clone of [`bottlepy/bottle`](https://github.com/bottlepy/bottle) (`bottle.py`, 1-line edit at line 1822: `len(name) + len(value) > 3800:` → `4000:`), running `python3 -m mutasnap --tests test --jobs 2` on Linux x86_64 (Python 3.14.4) completed in **4.30s**:
+On a shallow clone of [`bottlepy/bottle`](https://github.com/bottlepy/bottle) (commit `4bf4816`, `bottle.py`, 1-line edit at line 1822: `len(name) + len(value) > 3800:` → `4000:`), running on Linux x86_64 (Python 3.14.4) completed in **4.30s**:
+
+```bash
+git clone --depth 1 https://github.com/bottlepy/bottle.git /tmp/bottle
+# edit bottle.py line 1822: > 3800: -> > 4000:
+PYTHONPATH=/path/to/MutaSnap python3 -m mutasnap --tests test --jobs 2
+```
 
 ```text
 MutaSnap: 1 files, 4 mutants, 2 workers
@@ -197,7 +203,7 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 
 - **Production LOC budget:** `python3 sprint_count.py` → **300 / 300** counted lines (`0` lines over 120 characters).
 - **Zero external dependencies:** Python standard library only (`ast`, `unittest`, `sys.settrace`, `threading.settrace`, `subprocess`, `concurrent.futures`).
-- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **39 / 39** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu.
+- **Verified locally:** `python3 -m unittest discover -s tests -v` passes **40 / 40** tests on **Python 3.14.4** and **Python 3.11.17**. CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) targets Python `3.10`–`3.14` across Ubuntu, Windows, and macOS, plus Python `3.9` on Ubuntu, including a `pip install -e .` packaging smoke test.
 - **AI transparency:** Development and review assistance is documented in [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 
 ---
@@ -217,7 +223,7 @@ Running `python3 -m mutasnap --all --src mutasnap --jobs 4` produced `6 files, 4
 
 ## Documentation
 
-- [TESTING.md](TESTING.md) — reproducing the 39 unit tests and `tests/real_world/` runs
+- [TESTING.md](TESTING.md) — reproducing the 40 unit tests and `tests/real_world/` runs
 - [ARCHITECTURE.md](ARCHITECTURE.md) — stage-by-stage technical architecture
 - [EXPLAINING_THE_CODE.md](EXPLAINING_THE_CODE.md) — line-by-line engineering walkthrough
 - [MUTATION_OPERATORS.md](MUTATION_OPERATORS.md) — operator reference and exclusions

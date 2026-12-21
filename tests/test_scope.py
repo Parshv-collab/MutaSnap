@@ -15,6 +15,7 @@ class TestScope(unittest.TestCase):
         self.assertTrue(is_test_file("pkg/a_test.py"))
         self.assertTrue(is_test_file("conftest.py"))
         self.assertTrue(is_test_file("app/tests.py"))
+        self.assertTrue(is_test_file("pkg/testhelpers.py"))
         self.assertFalse(is_test_file("pkg/pricing.py"))
         self.assertFalse(is_test_file("testing/pricing.py"))
 

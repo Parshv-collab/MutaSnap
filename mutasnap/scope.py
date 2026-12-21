@@ -11,7 +11,7 @@ def is_test_file(rel_path):
     """Return True if rel_path is a test file or inside a test directory."""
     parts = os.path.normpath(rel_path).split(os.sep)
     return any(p.lower() in ("test", "tests") for p in parts[:-1]) or (
-        parts[-1].startswith("test_") or parts[-1].endswith("_test.py") or parts[-1] in ("conftest.py", "tests.py")
+        parts[-1].startswith("test") or parts[-1].endswith("_test.py") or parts[-1] == "conftest.py"
     )
 
 

@@ -122,6 +122,34 @@ class TestMutate(unittest.TestCase):
         self.assertTrue(sites)
         self.assertTrue(all(s.lineno == 3 for s in sites))
 
+    def test_multiline_span_matching(self):
+        # Multiline Boolean condition: changing line 3 must find BoolOp and If.test,
+        # while changing the body (line 5) must NOT trigger If.test.
+        cond_src = (
+            "if (\n"
+            "    account.is_valid\n"
+            "    and account.is_active\n"
+            "):\n"
+            "    process()\n"
+        )
+        cond_sites = find_sites(cond_src, {3})
+        self.assertIn("op", [s.kind for s in cond_sites])
+        self.assertIn("neg_test", [s.kind for s in cond_sites])
+        body_sites = find_sites(cond_src, {5})
+        self.assertNotIn("neg_test", [s.kind for s in body_sites])
+        self.assertIn("del_stmt", [s.kind for s in body_sites])
+
+        # Multiline arithmetic expression and assignment
+        arith_src = "total = (\n    base\n    + fee\n)\n"
+        arith_sites = find_sites(arith_src, {3})
+        self.assertIn("op", [s.kind for s in arith_sites])
+        self.assertIn("del_stmt", [s.kind for s in arith_sites])
+
+        assign_src = "items = [\n    1,\n    2,\n]\n"
+        assign_sites = find_sites(assign_src, {3})
+        self.assertIn("del_stmt", [s.kind for s in assign_sites])
+        self.assertIn("int", [s.kind for s in assign_sites])
+
 
 if __name__ == "__main__":
     unittest.main()

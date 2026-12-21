@@ -29,14 +29,14 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `argv` (defaults to `sys.argv[1:]`) and `os.getcwd()`.
 - **Output**: `stdout` report (or `"No changed lines to mutate."`), `stderr` error on failure, and exit code (`0`, `1`, or `2`).
-- **Responsibility**: Validates `--jobs >= 1`, `--max-mutants >= 1`, and `os.path.isdir(args.src)`; resolves scope; reads files and enumerates `Site` objects (exiting `0` early if `raw_sites` is empty); runs baseline coverage; stride-samples `raw_sites` when `--max-mutants` truncates; invokes `run_mutants` inside `try:`; builds `Result` records; formats the sorted report; and enforces `--min-score`.
-- **Failure cases**: Invalid flags (`argparse`), invalid `--jobs`/`--max-mutants`/nonexistent `--src`, or `(RuntimeError, OSError, SyntaxError, ValueError)` anywhere in the pipeline print `Error: ...` to `stderr` and return `2`.
+- **Responsibility**: Validates `--jobs >= 1`, `--max-mutants >= 1`, `--min-score` finite in `[0, 100]`, and `os.path.isdir(args.src)`; resolves scope; reads files and enumerates `Site` objects (exiting `0` early if `raw_sites` is empty); runs baseline coverage; stride-samples `raw_sites` when `--max-mutants` truncates; invokes `run_mutants` inside `try:`; builds `Result` records; formats the sorted report; and enforces `--min-score`.
+- **Failure cases**: Invalid flags (`argparse`), invalid `--jobs`/`--max-mutants`/`--min-score`/nonexistent `--src`, or `(RuntimeError, OSError, SyntaxError, ValueError)` anywhere in the pipeline print `Error: ...` to `stderr` and return `2`.
 
 ## 3. Git diff scoping (`mutasnap/scope.py`)
 
 - **Input**: `root`, `base` (default `HEAD`), `src` (default `.`).
 - **Output**: `{rel_path: set_of_linenos}` in diff mode, or `{rel_path: None}` in `--all` mode.
-- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>` (rejecting `base` values starting with `-`). Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`), deleted files, files outside `--src`, and paths under `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `.tox`, `.mypy_cache`, `.pytest_cache`, `node_modules`, `.eggs`, `.mutasnap`) or `ROOT_SKIP` (`env`, `build`, `dist` at project root) in both diff mode and `--all` mode.
+- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>` (rejecting `base` values starting with `-`). Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test*.py`, `*_test.py`, `conftest.py`), deleted files, files outside `--src`, and paths under `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `.tox`, `.mypy_cache`, `.pytest_cache`, `node_modules`, `.eggs`, `.mutasnap`) or `ROOT_SKIP` (`env`, `build`, `dist` at project root) in both diff mode and `--all` mode.
 - **Failure cases**: Missing `git` (`OSError`) or non-zero `git diff` exit raises `RuntimeError` / `OSError` -> exit `2`.
 
 ## 4. Hunk parsing (`mutasnap/scope.py`)
@@ -46,7 +46,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 ## 5. AST site enumeration & fresh-tree mutation (`mutasnap/mutate.py`)
 
 - **Responsibility**:
-  - `find_sites(src, lines=None, name="<unknown>")` parses `src` with `ast.parse(src, name)`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), skips lines containing `# pragma: no mutate` (using `src.split("\n")`), and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
+  - `find_sites(src, lines=None, name="<unknown>")` parses `src` with `ast.parse(src, name)`, builds `_skip_ids(tree)` (excluding `__main__` guards, docstrings, and type annotations), skips lines containing `# pragma: no mutate` (using `src.split("\n")`), matches spans (`tgt.lineno`..`tgt.end_lineno`, using `node.test` for `neg_test` so body edits do not trigger condition mutations), and emits `Site(idx, kind, arg, lineno, orig)` namedtuples using original line numbers and `ast.get_source_segment` before any `ast.unparse` reformatting.
   - `make_mutant(src, site)` parses a fresh `ast.parse(src)` per site, mutates the node at `site.idx` (or replaces it via `_replace_node`), unparses with `ast.unparse(tree)`, and validates with `compile(mut_src, "<mutant>", "exec")` (returning `None` on `SyntaxError` or `ValueError`).
 
 ## 6. Coverage collection & baseline validation (`mutasnap/coverage.py`)
@@ -61,7 +61,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 - **Input**: `root`, `tests_dir`, `items` (`(rel, Site, tests)`), `originals`, `timeout`, `jobs`, `src`.
 - **Output**: List of `(status, mut_seg)` tuples (`"killed"`, `"crashed"`, `"timeout"`, `"survived"`, `"uncovered"`, or `None` if dropped).
 - **Control run**: Before mutating, runs `_run_one` once on the unmutated copy (`site=None`, `tests="ALL"`). If it does not return `"survived"`, raises `RuntimeError(f"Control run failed in temporary copy: {info}")` -> exit `2`.
-- **Lazy execution & isolation**: Creates `n = max(1, min(jobs, len(items)))` temporary copies via `shutil.copytree(..., ignore=IGNORE)` in `tempfile.TemporaryDirectory()`, queued via `queue.Queue()` and driven by `ThreadPoolExecutor(max_workers=n)`. Each `_run_one` generates the mutant lazily via `make_mutant`, writes it to the worker copy, runs `python -B -m unittest` with `-f` (failfast) and `PYTHONPATH` including `.`, `tests_dir`, and `src` (falling back to `discover -f -s ... -t ...` when `tests == "ALL"` or `len(tests) > 300`), classifies `AssertionError` vs crash-only (`"killed"` vs `"crashed"`) or timeout (`"timeout"`), and restores `orig_text` in `finally:`.
+- **Lazy execution & isolation**: Creates `n = max(1, min(jobs, len(items)))` temporary copies via `shutil.copytree(..., ignore=ignore)` in `tempfile.TemporaryDirectory()`, queued via `queue.Queue()` and driven by `ThreadPoolExecutor(max_workers=n)`. Each `_run_one` generates the mutant lazily via `make_mutant`, writes it to the worker copy, runs `python -B -m unittest` with `-f` (failfast) and `PYTHONPATH` including `.`, `tests_dir`, and `src` (falling back to `discover -f -s ... -t ...` when `tests == "ALL"` or `len(tests) > 300`), classifies `AssertionError` vs crash-only (`"killed"` vs `"crashed"`) or timeout (`"timeout"`), and restores `orig_text` in `finally:`.
 
 ## 8. Test selection, scoring & exit codes (`mutasnap/__main__.py`)
 
