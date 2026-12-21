@@ -40,4 +40,4 @@ This guide explains every non-obvious engineering decision in `mutasnap/` so any
 - **Preserved `PYTHONPATH` & all-uncovered fast path**: Worker subprocesses prepend `(., tests_dir, src)` to any existing `PYTHONPATH` rather than overwriting it; if all mutants are `uncovered`, `run_mutants` skips `shutil.copytree` and the control run altogether.
 
 ## 5. `mutasnap/scope.py`
-- **`git -c ... diff -U0 --relative <base> --` with `encoding="utf-8", errors="replace"`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, terminates options with `--` before `base` to prevent flag injection, and decodes stdout as UTF-8 across Linux, macOS, and Windows.
+- **`git -c ... diff -U0 --relative <base>` with `base.startswith("-")` guard and `encoding="utf-8", errors="replace"`**: Forces `color.diff=never`, `diff.noprefix=false`, `diff.mnemonicPrefix=false`, and `core.quotePath=false`, rejects `base` values starting with `-` to prevent flag injection, and decodes stdout as UTF-8 across Linux, macOS, and Windows.

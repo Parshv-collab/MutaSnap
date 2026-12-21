@@ -2,11 +2,11 @@
 
 ## 1. `sys.settrace` observation & attribution (`mutasnap/coverage.py`)
 
-During baseline execution, MutaSnap installs a trace hook via `sys.settrace(trace)` (saving any outer tracer with `sys.gettrace()` and restoring it in `finally:`):
+During baseline execution, MutaSnap installs trace hooks via `sys.settrace(trace)` and `threading.settrace(trace)` (saving outer hooks independently and restoring them in `finally:`):
 
-- Frames whose `co_filename` is outside `root` return `None`, skipping line-by-line tracing in the Python standard library and third-party packages.
-- `CovResult` (a `unittest.TestResult` subclass) sets `cur[0] = test.id()` in `startTest` and resets `cur[0] = None` in `stopTest`.
-- `"line"` events while `cur[0]` is set are recorded in `line_map[(rel_path, lineno)]`; `"line"` events while `cur[0]` is `None` go into `import_time`.
+- Synthetic frames (`fn.startswith("<")`) and frames whose `os.path.realpath(fn)` is outside `root` return `None`, skipping line-by-line tracing in the Python standard library and third-party packages.
+- `CovResult` (a `unittest.TestResult` subclass) sets `cur[0] = None if "<" in test.id() else test.id()` in `startTest` and resets `cur[0] = None` in `stopTest`.
+- `"line"` events in function/method code (`co_flags & 1`, `CO_OPTIMIZED`) while `cur[0]` is set are recorded in `line_map[(rel_path, lineno)]`; module/class-body lines and `<locals>` test IDs go into `import_time`.
 
 **Limitations**: `sys.settrace` and `threading.settrace` trace threads in the current Python process, but code executed only in child `subprocess` calls is not attributed to tests.
 
@@ -30,7 +30,8 @@ Line coverage proves only that Python stepped onto a line, not that any assertio
 - **`uncovered`**: no test covered the line.
 
 ```text
-score = (killed + crashed) / (killed + crashed + survived + uncovered)
+score          = round(100.0 * (killed + crashed) / (killed + crashed + survived + uncovered), 1)
+assertion-only = round(100.0 * killed / (killed + crashed + survived + uncovered), 1)
 ```
 
 If all generated mutants fail `compile()` (`total == 0`), `score` is `0.0%`.

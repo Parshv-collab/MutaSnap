@@ -13,7 +13,8 @@ mutasnap/
   coverage.py      # In-process sys.settrace baseline execution, src/ pathing, tracer restoration
   runner.py        # Isolated temp copies, control run, lazy worker pool, assert-vs-crash split
 tests/
-  demo/            # Demo project (pricing.py, test_weak.py, test_strong.py)
+  demo/            # Small unit-test fixture (pricing.py, test_weak.py, test_strong.py)
+  real_world/      # Substantial validation projects (order_ledger/, workflow_tracker/)
   test_scope.py    # Diff scoping, subdirectory --relative, non-ASCII, git-config tests
   test_mutate.py   # Operator, exclusion, and line-number tests
   test_coverage.py # Per-test vs import-time coverage and baseline-failure tests
@@ -35,7 +36,7 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `root`, `base` (default `HEAD`), `src` (default `.`).
 - **Output**: `{rel_path: set_of_linenos}` in diff mode, or `{rel_path: None}` in `--all` mode.
-- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>`. Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`), deleted files, and files outside `--src`. `--all` walks `--src` skipping `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `env`, `.tox`, `build`, `dist`, `node_modules`, `.eggs`, `.mutasnap`).
+- **Responsibility**: Runs `git -C <root> -c color.diff=never -c diff.noprefix=false -c diff.mnemonicPrefix=false -c core.quotePath=false diff -U0 --relative <base>` (rejecting `base` values starting with `-`). Excludes non-`.py` files, test files (`test`/`tests` directory segments, `test_*.py`, `*_test.py`, `conftest.py`, `tests.py`), deleted files, and files outside `--src`. `--all` walks `--src` skipping `SKIP_DIRS` (`.git`, `__pycache__`, `.venv`, `venv`, `.tox`, `.mypy_cache`, `.pytest_cache`, `node_modules`, `.eggs`, `.mutasnap`) everywhere and `ROOT_SKIP` (`env`, `build`, `dist`) at the project root.
 - **Failure cases**: Missing `git` (`OSError`) or non-zero `git diff` exit raises `RuntimeError` / `OSError` -> exit `2`.
 
 ## 4. Hunk parsing (`mutasnap/scope.py`)
@@ -59,11 +60,11 @@ sprint_count.py    # Official competition counted-LOC checker (300 LOC limit)
 
 - **Input**: `root`, `tests_dir`, `items` (`(rel, Site, tests)`), `originals`, `timeout`, `jobs`, `src`.
 - **Output**: List of `(status, mut_seg)` tuples (`"killed"`, `"crashed"`, `"survived"`, `"uncovered"`, or `None` if dropped).
-- **Control run**: Before mutating, runs `_run_one` once on the unmutated copy (`site=None`, `tests="ALL"`). If it does not return `"survived"`, raises `RuntimeError("Control run failed in temporary copy.")` -> exit `2`.
+- **Control run**: Before mutating, runs `_run_one` once on the unmutated copy (`site=None`, `tests="ALL"`). If it does not return `"survived"`, raises `RuntimeError(f"Control run failed in temporary copy: {info}")` -> exit `2`.
 - **Lazy execution & isolation**: Creates `n = max(1, min(jobs, len(items)))` temporary copies via `shutil.copytree(..., ignore=IGNORE)` in `tempfile.TemporaryDirectory()`, queued via `queue.Queue()` and driven by `ThreadPoolExecutor(max_workers=n)`. Each `_run_one` generates the mutant lazily via `make_mutant`, writes it to the worker copy, runs `python -B -m unittest` with `-f` (failfast) and `PYTHONPATH` including `.`, `tests_dir`, and `src` (falling back to `discover -f -s ... -t ...` when `tests == "ALL"` or `len(tests) > 300`), classifies `AssertionError` vs crash-only (`"killed"` vs `"crashed"`) or timeout (`"killed"`), and restores `orig_text` in `finally:`.
 
 ## 8. Test selection, scoring & exit codes (`mutasnap/__main__.py`)
 
 - **Test selection**: `"ALL" if (r, s.lineno) in imp else line_map.get((r, s.lineno), [])` — any line executed at import time runs the full suite; otherwise only covering tests run (or `"uncovered"` if empty).
-- **Score**: `(100.0 * (killed + crashed) / total) if total else 0.0`, formatted as `{score:.1f}%`.
+- **Score**: `round(100.0 * (killed + crashed) / total, 1) if total else 0.0`, formatted as `{score:.1f}%` alongside `assertion-only` (`round(100.0 * killed / total, 1)`).
 - **Exit codes**: `0` OK / empty scope; `1` `score < --min-score`; `2` usage/validation/pipeline error.
